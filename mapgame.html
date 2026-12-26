@@ -1164,7 +1164,58 @@
     const CONTINENT_ORDER = ["North America", "Europe", "Asia", "South America", "Africa", "Oceania"];
     const CONTINENTS = ["All", ...CONTINENT_ORDER.filter(cn => CITIES.some(c => c.continent === cn))];
     const ROUND_SIZE = 5;
-    const W = 920, H = 690, TILE_SIZE = 256;
+    const ICON_DIR = "mapgame-icons";
+
+    const MAP_CONFIG = {
+      viewW: 920,
+      viewH: 690,
+      minZoom: 9.5,
+      maxZoom: 18,
+      fitMaxZoom: 14.2,
+      revealMaxZoom: 14.5,
+      fitPaddingPx: 56,
+      revealPaddingPx: 74,
+      minSpanDegLat: 0.025,
+      minSpanDegLon: 0.032,
+      boundsMarginRatio: 0.14,
+      minLandmarkSpacingKm: 0.25,
+      earthCircumferenceM: 40075016.686,
+      vectorTileSizePx: 512,
+      idleFallbackMs: 900
+    };
+
+    const WIKI_CONFIG = {
+      primaryRadiusKm: 14,
+      fallbackRadiusKm: 22,
+      radiusToleranceKm: 1.5,
+      maxCandidates: 35,
+      maxCacheCities: 80,
+      maxDailyFallbackOffsets: 12,
+      maxFreePlayRetries: 8
+    };
+
+    const SCORING_CONFIG = {
+      pointsPerPin: 1000,
+      referenceSpanKm: 12.0,
+      minCityScale: 0.55,
+      maxCityScale: 1.5,
+      deadOnKm: 0.40,
+      nailItKm: 0.90,
+      prettyCloseKm: 1.80,
+      walkableKm: 3.20,
+      scenicTailKm: 4.0,
+      minPoints: 50,
+      metersCutoffKm: 0.08,
+      ranks: [
+        { minPct: 0.88, title: "Local Legend" },
+        { minPct: 0.72, title: "World Cartographer" },
+        { minPct: 0.56, title: "Savvy Traveler" },
+        { minPct: 0.38, title: "Happy Tourist" },
+        { minPct: 0, title: "Lost with a Map" }
+      ]
+    };
+
+    const W = MAP_CONFIG.viewW, H = MAP_CONFIG.viewH;
 
     // =========================================================================
     //  DETERMINISTIC DAILY PRNG & RENDEZVOUS HASHING
@@ -1377,7 +1428,7 @@
         const lat = Math.round(Number(coords[0].lat) * 100000) / 100000;
         const lon = Math.round(Number(coords[0].lon) * 100000) / 100000;
         if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
-        if (haversineKm(city.lat, city.lon, lat, lon) > radiusKm + 1.5) continue;
+        if (haversineKm(city.lat, city.lon, lat, lon) > radiusKm + WIKI_CONFIG.radiusToleranceKm) continue;
 
         seenIds.add(p.pageid);
         let clue = desc.charAt(0).toUpperCase() + desc.slice(1);
@@ -1390,23 +1441,23 @@
           lon,
           clue
         });
-        if (out.length >= 35) break;
+        if (out.length >= WIKI_CONFIG.maxCandidates) break;
       }
       return out;
     }
 
     async function fetchCityLandmarksLive(city) {
       if (LANDMARK_CACHE.has(city.id)) return LANDMARK_CACHE.get(city.id);
-      let cands = await queryWikiNearcoord(city, 14, true);
+      let cands = await queryWikiNearcoord(city, WIKI_CONFIG.primaryRadiusKm, true);
       if (cands.length < ROUND_SIZE) {
-        const wider = await queryWikiNearcoord(city, 22, true);
+        const wider = await queryWikiNearcoord(city, WIKI_CONFIG.fallbackRadiusKm, true);
         const seen = new Set(cands.map(x => x.pageid));
         for (const lm of wider) {
           if (!seen.has(lm.pageid)) { cands.push(lm); seen.add(lm.pageid); }
         }
       }
       if (cands.length >= ROUND_SIZE) {
-        if (LANDMARK_CACHE.size > 80) LANDMARK_CACHE.clear();
+        if (LANDMARK_CACHE.size > WIKI_CONFIG.maxCacheCities) LANDMARK_CACHE.clear();
         LANDMARK_CACHE.set(city.id, cands);
       }
       return cands;
@@ -1552,7 +1603,8 @@
       if (!glMap) return 40;
       const c = glMap.getCenter();
       const z = glMap.getZoom();
-      const metersPerCssPx = (40075016.686 * Math.cos((c.lat * Math.PI) / 180)) / (512 * Math.pow(2, z));
+      const metersPerCssPx = (MAP_CONFIG.earthCircumferenceM * Math.cos((c.lat * Math.PI) / 180))
+        / (MAP_CONFIG.vectorTileSizePx * Math.pow(2, z));
       const rect = mapInner.getBoundingClientRect();
       const cssPxPerKm = 1000 / metersPerCssPx;
       return cssPxPerKm * (W / (rect.width || W));
@@ -1566,14 +1618,15 @@
         if (lon < minLon) minLon = lon;
         if (lon > maxLon) maxLon = lon;
       }
-      // Guarantee a minimum ~3.5km span so tightly clustered landmarks don't over-zoom
+      // Guarantee a minimum span so tightly clustered landmarks don't over-zoom
       const cLat = (minLat + maxLat) / 2;
-      const dLat = Math.max(0.025, maxLat - minLat);
+      const dLat = Math.max(MAP_CONFIG.minSpanDegLat, maxLat - minLat);
       const cosLat = Math.max(0.2, Math.cos((cLat * Math.PI) / 180));
-      const dLon = Math.max(0.032 / cosLat, maxLon - minLon);
+      const dLon = Math.max(MAP_CONFIG.minSpanDegLon / cosLat, maxLon - minLon);
+      const m = MAP_CONFIG.boundsMarginRatio;
       return [
-        [minLon - dLon * 0.14, minLat - dLat * 0.14],
-        [maxLon + dLon * 0.14, maxLat + dLat * 0.14]
+        [minLon - dLon * m, minLat - dLat * m],
+        [maxLon + dLon * m, maxLat + dLat * m]
       ];
     }
 
@@ -1583,7 +1636,11 @@
       const m = await ensureVectorMap();
       const pts = landmarks.map(lm => [lm.lat, lm.lon]);
       baseCityBounds = computeBoundsForPoints(pts);
-      m.fitBounds(baseCityBounds, { padding: 56, maxZoom: 14.2, duration: 0 });
+      m.fitBounds(baseCityBounds, {
+        padding: MAP_CONFIG.fitPaddingPx,
+        maxZoom: MAP_CONFIG.fitMaxZoom,
+        duration: 0
+      });
       baseCityZoom = m.getZoom();
       updateZoomUi();
       renderScaleBar();
@@ -1591,63 +1648,32 @@
       m.once("idle", () => {
         mapLoading.classList.add("hidden");
       });
-      // Safety fallback in case map is already idle
-      setTimeout(() => mapLoading.classList.add("hidden"), 900);
+      setTimeout(() => mapLoading.classList.add("hidden"), MAP_CONFIG.idleFallbackMs);
     }
 
     // =========================================================================
-    //  CUTE INLINE SVG STICKER ARCHETYPES
+    //  SVG STICKER ICON LOADER (mapgame-icons/*.svg WITH PER-ROUND PRELOAD)
     // =========================================================================
-    const STICKERS = {
-      eiffel: `<svg width="56" height="56" viewBox="0 0 64 64"><path d="M32 7 L34.5 28 L42 46 L48 56 L38 56 Q32 45 26 56 L16 56 L22 46 L29.5 28 Z" fill="#E8A26A" stroke="#263B40" stroke-width="2.4" stroke-linejoin="round"/><line x1="23" y1="39" x2="41" y2="39" stroke="#263B40" stroke-width="2.4" stroke-linecap="round"/><line x1="27" y1="26" x2="37" y2="26" stroke="#263B40" stroke-width="2.4" stroke-linecap="round"/><circle cx="16" cy="18" r="2.8" fill="#F2C14E"/></svg>`,
-      tower_red: `<svg width="56" height="56" viewBox="0 0 64 64"><path d="M32 7 L35 28 L42 46 L48 56 L38 56 Q32 45 26 56 L16 56 L22 46 L29 28 Z" fill="#E86F51" stroke="#263B40" stroke-width="2.4" stroke-linejoin="round"/><rect x="25" y="34" width="14" height="6" fill="#FFFDF8" stroke="#263B40" stroke-width="1.8"/><rect x="29" y="19" width="6" height="5" fill="#FFFDF8" stroke="#263B40" stroke-width="1.8"/></svg>`,
-      arch: `<svg width="56" height="56" viewBox="0 0 64 64"><rect x="12" y="18" width="40" height="36" rx="3" fill="#F2E3C9" stroke="#263B40" stroke-width="2.4"/><path d="M24 54 L24 38 A8 8 0 0 1 40 38 L40 54 Z" fill="#9AC6DB" stroke="#263B40" stroke-width="2.4"/><rect x="10" y="14" width="44" height="6" rx="2" fill="#E86F51" stroke="#263B40" stroke-width="2.2"/></svg>`,
-      pyramid: `<svg width="56" height="56" viewBox="0 0 64 64"><polygon points="32,12 54,50 10,50" fill="#E8BE7D" stroke="#263B40" stroke-width="2.4" stroke-linejoin="round"/><line x1="32" y1="12" x2="21" y2="50" stroke="#263B40" stroke-width="1.8"/><line x1="32" y1="12" x2="43" y2="50" stroke="#263B40" stroke-width="1.8"/><circle cx="49" cy="17" r="4" fill="#F2C14E" stroke="#263B40" stroke-width="1.8"/></svg>`,
-      cathedral: `<svg width="56" height="56" viewBox="0 0 64 64"><rect x="13" y="12" width="12" height="42" rx="1.5" fill="#EDE0C9" stroke="#263B40" stroke-width="2.3"/><rect x="39" y="12" width="12" height="42" rx="1.5" fill="#EDE0C9" stroke="#263B40" stroke-width="2.3"/><rect x="25" y="25" width="14" height="29" fill="#F5EBD8" stroke="#263B40" stroke-width="2.3"/><circle cx="32" cy="36" r="5" fill="#E86F51" stroke="#263B40" stroke-width="2"/></svg>`,
-      dome: `<svg width="56" height="56" viewBox="0 0 64 64"><path d="M10 54 H54" stroke="#263B40" stroke-width="2.4" stroke-linecap="round"/><rect x="15" y="34" width="34" height="20" fill="#FFFDF8" stroke="#263B40" stroke-width="2.3"/><path d="M22 34 Q22 15 32 15 Q42 15 42 34 Z" fill="#9AC6DB" stroke="#263B40" stroke-width="2.3"/><line x1="32" y1="8" x2="32" y2="15" stroke="#263B40" stroke-width="2.3" stroke-linecap="round"/><circle cx="32" cy="8" r="2.2" fill="#F2C14E" stroke="#263B40" stroke-width="1.6"/></svg>`,
-      temple: `<svg width="56" height="56" viewBox="0 0 64 64"><polygon points="32,12 53,26 11,26" fill="#F2E3C9" stroke="#263B40" stroke-width="2.3" stroke-linejoin="round"/><rect x="14" y="26" width="36" height="24" fill="#FFFDF8" stroke="#263B40" stroke-width="2.3"/><line x1="22" y1="26" x2="22" y2="50" stroke="#263B40" stroke-width="2.2"/><line x1="32" y1="26" x2="32" y2="50" stroke="#263B40" stroke-width="2.2"/><line x1="42" y1="26" x2="42" y2="50" stroke="#263B40" stroke-width="2.2"/><rect x="10" y="50" width="44" height="5" rx="1.5" fill="#EDE0C9" stroke="#263B40" stroke-width="2"/></svg>`,
-      clock: `<svg width="56" height="56" viewBox="0 0 64 64"><rect x="21" y="20" width="22" height="34" rx="2" fill="#F2E3C9" stroke="#263B40" stroke-width="2.3"/><polygon points="32,6 45,20 19,20" fill="#89BCA0" stroke="#263B40" stroke-width="2.3" stroke-linejoin="round"/><circle cx="32" cy="34" r="8" fill="#FFFDF8" stroke="#263B40" stroke-width="2.1"/><path d="M32 29 V34 L36 36" stroke="#E86F51" stroke-width="2.1" stroke-linecap="round" fill="none"/></svg>`,
-      monument: `<svg width="56" height="56" viewBox="0 0 64 64"><rect x="16" y="46" width="32" height="8" rx="2" fill="#EDE0C9" stroke="#263B40" stroke-width="2.3"/><rect x="27" y="16" width="10" height="30" fill="#FFFDF8" stroke="#263B40" stroke-width="2.3"/><polygon points="32,7 38,16 26,16" fill="#F2C14E" stroke="#263B40" stroke-width="2.1" stroke-linejoin="round"/></svg>`,
-      skyscraper: `<svg width="56" height="56" viewBox="0 0 64 64"><line x1="32" y1="6" x2="32" y2="17" stroke="#263B40" stroke-width="2.4" stroke-linecap="round"/><polygon points="24,17 40,17 44,54 20,54" fill="#9AC6DB" stroke="#263B40" stroke-width="2.3" stroke-linejoin="round"/><polygon points="32,17 42,54 22,54" fill="#C9E2EE" stroke="#263B40" stroke-width="1.8" stroke-linejoin="round"/></svg>`,
-      skyscraper_artdeco: `<svg width="56" height="56" viewBox="0 0 64 64"><line x1="32" y1="5" x2="32" y2="14" stroke="#263B40" stroke-width="2.3" stroke-linecap="round"/><rect x="27" y="14" width="10" height="8" fill="#F2C14E" stroke="#263B40" stroke-width="2.1"/><rect x="22" y="22" width="20" height="32" fill="#F5EBD8" stroke="#263B40" stroke-width="2.3"/><rect x="16" y="36" width="6" height="18" fill="#E3D7C0" stroke="#263B40" stroke-width="2.1"/><rect x="42" y="36" width="6" height="18" fill="#E3D7C0" stroke="#263B40" stroke-width="2.1"/></svg>`,
-      bridge: `<svg width="56" height="56" viewBox="0 0 64 64"><rect x="17" y="14" width="10" height="40" rx="1.5" fill="#EDE0C9" stroke="#263B40" stroke-width="2.2"/><rect x="37" y="14" width="10" height="40" rx="1.5" fill="#EDE0C9" stroke="#263B40" stroke-width="2.2"/><path d="M6 34 Q14 26 22 18 Q32 28 42 18 Q50 26 58 34" fill="none" stroke="#263B40" stroke-width="2.1"/><path d="M6 42 H58" stroke="#E86F51" stroke-width="4.2" stroke-linecap="round"/></svg>`,
-      suspension: `<svg width="56" height="56" viewBox="0 0 64 64"><line x1="18" y1="12" x2="18" y2="54" stroke="#E86F51" stroke-width="4.5" stroke-linecap="round"/><line x1="46" y1="12" x2="46" y2="54" stroke="#E86F51" stroke-width="4.5" stroke-linecap="round"/><path d="M6 34 Q12 24 18 14 Q32 34 46 14 Q52 24 58 34" fill="none" stroke="#263B40" stroke-width="2.2"/><path d="M6 42 H58" stroke="#263B40" stroke-width="3" stroke-linecap="round"/><path d="M8 52 Q20 48 32 52 T56 52" fill="none" stroke="#6FA6C2" stroke-width="2.4" stroke-linecap="round"/></svg>`,
-      museum: `<svg width="56" height="56" viewBox="0 0 64 64"><rect x="10" y="20" width="44" height="32" rx="2" fill="#F2E3C9" stroke="#263B40" stroke-width="2.3"/><path d="M10 26 H54" stroke="#E86F51" stroke-width="3.5"/><path d="M22 52 V35 A4 4 0 0 1 30 35 V52 M34 52 V35 A4 4 0 0 1 42 35 V52" fill="#9AC6DB" stroke="#263B40" stroke-width="2"/><path d="M6 52 H58" stroke="#263B40" stroke-width="2.4" stroke-linecap="round"/></svg>`,
-      gallery: `<svg width="56" height="56" viewBox="0 0 64 64"><rect x="12" y="14" width="40" height="34" rx="4" fill="#F2C14E" stroke="#263B40" stroke-width="2.3"/><rect x="18" y="20" width="28" height="22" rx="2" fill="#FFFDF8" stroke="#263B40" stroke-width="2"/><circle cx="26" cy="27" r="3" fill="#E86F51"/><path d="M18 40 L27 31 L34 37 L40 32 L46 40 Z" fill="#89BCA0" stroke="#263B40" stroke-width="1.6" stroke-linejoin="round"/></svg>`,
-      torii: `<svg width="56" height="56" viewBox="0 0 64 64"><path d="M10 18 Q32 23 54 18" stroke="#263B40" stroke-width="5.5" stroke-linecap="round" fill="none"/><path d="M10 18 Q32 23 54 18" stroke="#C96B4B" stroke-width="2.6" stroke-linecap="round" fill="none"/><line x1="14" y1="29" x2="50" y2="29" stroke="#263B40" stroke-width="4.8" stroke-linecap="round"/><line x1="20" y1="20" x2="20" y2="54" stroke="#263B40" stroke-width="5" stroke-linecap="round"/><line x1="44" y1="20" x2="44" y2="54" stroke="#263B40" stroke-width="5" stroke-linecap="round"/></svg>`,
-      castle: `<svg width="56" height="56" viewBox="0 0 64 64"><rect x="14" y="24" width="36" height="28" fill="#EDE0C9" stroke="#263B40" stroke-width="2.3"/><path d="M14 24 V16 H21 V21 H28 V16 H36 V21 H43 V16 H50 V24 Z" fill="#F5EBD8" stroke="#263B40" stroke-width="2.2" stroke-linejoin="round"/><path d="M27 52 V39 A5 5 0 0 1 37 39 V52 Z" fill="#4E676C" stroke="#263B40" stroke-width="2.1"/></svg>`,
-      lantern: `<svg width="56" height="56" viewBox="0 0 64 64"><rect x="18" y="18" width="28" height="32" rx="13" fill="#D94B43" stroke="#263B40" stroke-width="2.4"/><path d="M19 28 Q32 31 45 28 M18 39 Q32 42 46 39" stroke="#263B40" stroke-width="1.8" fill="none"/><rect x="24" y="13" width="16" height="6" rx="2" fill="#263B40"/><rect x="24" y="48" width="16" height="6" rx="2" fill="#263B40"/><circle cx="32" cy="33.5" r="5" fill="#F2C14E" stroke="#263B40" stroke-width="1.8"/></svg>`,
-      palace: `<svg width="56" height="56" viewBox="0 0 64 64"><rect x="10" y="24" width="44" height="28" rx="2" fill="#FFFDF8" stroke="#263B40" stroke-width="2.3"/><polygon points="32,12 46,24 18,24" fill="#E86F51" stroke="#263B40" stroke-width="2.2" stroke-linejoin="round"/><rect x="28" y="36" width="8" height="16" rx="1" fill="#F2C14E" stroke="#263B40" stroke-width="2"/><rect x="15" y="31" width="6" height="8" rx="1" fill="#9AC6DB" stroke="#263B40" stroke-width="1.8"/><rect x="43" y="31" width="6" height="8" rx="1" fill="#9AC6DB" stroke="#263B40" stroke-width="1.8"/></svg>`,
-      ferris: `<svg width="56" height="56" viewBox="0 0 64 64"><circle cx="32" cy="29" r="18" fill="none" stroke="#263B40" stroke-width="2.5"/><circle cx="32" cy="29" r="11" fill="none" stroke="#9AC6DB" stroke-width="2"/><path d="M22 54 L32 29 L42 54" fill="none" stroke="#263B40" stroke-width="2.5" stroke-linecap="round"/><circle cx="32" cy="11" r="3.5" fill="#E86F51" stroke="#263B40" stroke-width="1.8"/><circle cx="50" cy="29" r="3.5" fill="#F2C14E" stroke="#263B40" stroke-width="1.8"/><circle cx="14" cy="29" r="3.5" fill="#89BCA0" stroke="#263B40" stroke-width="1.8"/></svg>`,
-      park: `<svg width="56" height="56" viewBox="0 0 64 64"><rect x="29" y="36" width="6" height="18" rx="2" fill="#A6794E" stroke="#263B40" stroke-width="2.1"/><circle cx="23" cy="28" r="10" fill="#89BCA0" stroke="#263B40" stroke-width="2.2"/><circle cx="41" cy="28" r="10" fill="#89BCA0" stroke="#263B40" stroke-width="2.2"/><circle cx="32" cy="19" r="11" fill="#A7D4B9" stroke="#263B40" stroke-width="2.2"/></svg>`,
-      arena: `<svg width="56" height="56" viewBox="0 0 64 64"><ellipse cx="32" cy="44" rx="22" ry="10" fill="#EDE0C9" stroke="#263B40" stroke-width="2.3"/><path d="M10 44 V24 Q32 32 54 24 V44" fill="#F2E3C9" stroke="#263B40" stroke-width="2.3"/><ellipse cx="32" cy="24" rx="22" ry="8" fill="#E8A26A" stroke="#263B40" stroke-width="2.3"/></svg>`,
-      ballpark: `<svg width="56" height="56" viewBox="0 0 64 64"><path d="M32 54 L10 30 Q32 10 54 30 Z" fill="#89BCA0" stroke="#263B40" stroke-width="2.3" stroke-linejoin="round"/><polygon points="32,48 21,37 32,26 43,37" fill="#E8C794" stroke="#263B40" stroke-width="2"/><circle cx="32" cy="37" r="2.5" fill="#FFFDF8" stroke="#263B40" stroke-width="1.5"/></svg>`,
-      fountain: `<svg width="56" height="56" viewBox="0 0 64 64"><path d="M12 42 H52 Q50 52 32 52 Q14 52 12 42 Z" fill="#EDE0C9" stroke="#263B40" stroke-width="2.3"/><path d="M32 42 V24" stroke="#9AC6DB" stroke-width="5" stroke-linecap="round"/><path d="M32 24 Q20 14 16 32 M32 24 Q44 14 48 32" fill="none" stroke="#6FA6C2" stroke-width="3" stroke-linecap="round"/></svg>`,
-      plaza: `<svg width="56" height="56" viewBox="0 0 64 64"><polygon points="32,30 56,42 32,54 8,42" fill="#EDE0C9" stroke="#263B40" stroke-width="2.2" stroke-linejoin="round"/><line x1="32" y1="42" x2="32" y2="16" stroke="#263B40" stroke-width="3" stroke-linecap="round"/><circle cx="32" cy="14" r="5" fill="#F2C14E" stroke="#263B40" stroke-width="2"/><circle cx="20" cy="42" r="2" fill="#89BCA0"/><circle cx="44" cy="42" r="2" fill="#89BCA0"/></svg>`,
-      market: `<svg width="56" height="56" viewBox="0 0 64 64"><rect x="13" y="28" width="38" height="24" rx="2" fill="#FFFDF8" stroke="#263B40" stroke-width="2.3"/><path d="M10 28 L15 15 H49 L54 28 Z" fill="#E86F51" stroke="#263B40" stroke-width="2.3" stroke-linejoin="round"/><rect x="25" y="37" width="14" height="15" rx="2" fill="#F2C14E" stroke="#263B40" stroke-width="2"/></svg>`,
-      opera: `<svg width="56" height="56" viewBox="0 0 64 64"><path d="M8 46 H56" stroke="#263B40" stroke-width="2.8" stroke-linecap="round"/><path d="M10 46 Q14 22 28 24 Q22 36 26 46 Z" fill="#FFFDF8" stroke="#263B40" stroke-width="2.2" stroke-linejoin="round"/><path d="M24 46 Q30 14 46 18 Q39 34 43 46 Z" fill="#FFFDF8" stroke="#263B40" stroke-width="2.2" stroke-linejoin="round"/><path d="M40 46 Q46 26 55 28 Q50 38 52 46 Z" fill="#F2E3C9" stroke="#263B40" stroke-width="2.2" stroke-linejoin="round"/></svg>`,
-      concert: `<svg width="56" height="56" viewBox="0 0 64 64"><path d="M12 46 A20 20 0 0 1 52 46 Z" fill="#F2E3C9" stroke="#263B40" stroke-width="2.3"/><path d="M20 46 A12 12 0 0 1 44 46 Z" fill="#E86F51" stroke="#263B40" stroke-width="2"/><circle cx="32" cy="18" r="3" fill="#F2C14E" stroke="#263B40" stroke-width="1.8"/><path d="M35 18 V10 L42 12" fill="none" stroke="#263B40" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
-      lighthouse: `<svg width="56" height="56" viewBox="0 0 64 64"><polygon points="24,54 27,22 37,22 40,54" fill="#FFFDF8" stroke="#263B40" stroke-width="2.3" stroke-linejoin="round"/><path d="M26 32 H38 M25 43 H39" stroke="#E86F51" stroke-width="5.5"/><rect x="26" y="14" width="12" height="8" rx="1" fill="#F2C14E" stroke="#263B40" stroke-width="2"/><polygon points="32,8 40,14 24,14" fill="#E86F51" stroke="#263B40" stroke-width="2" stroke-linejoin="round"/><path d="M42 18 L54 14 M42 18 L54 22" stroke="#F2C14E" stroke-width="2.5" stroke-linecap="round"/></svg>`,
-      observatory: `<svg width="56" height="56" viewBox="0 0 64 64"><rect x="14" y="34" width="36" height="18" rx="2" fill="#FFFDF8" stroke="#263B40" stroke-width="2.3"/><path d="M16 34 A16 16 0 0 1 48 34 Z" fill="#9AC6DB" stroke="#263B40" stroke-width="2.3"/><line x1="36" y1="22" x2="50" y2="12" stroke="#263B40" stroke-width="4.5" stroke-linecap="round"/><circle cx="15" cy="16" r="2.5" fill="#F2C14E"/><circle cx="24" cy="11" r="1.8" fill="#F2C14E"/></svg>`,
-      aquarium: `<svg width="56" height="56" viewBox="0 0 64 64"><rect x="10" y="16" width="44" height="34" rx="10" fill="#A9D3E6" stroke="#263B40" stroke-width="2.3"/><ellipse cx="30" cy="33" rx="10" ry="6" fill="#E86F51" stroke="#263B40" stroke-width="2"/><polygon points="39,33 47,27 47,39" fill="#E86F51" stroke="#263B40" stroke-width="2" stroke-linejoin="round"/><circle cx="25" cy="32" r="1.8" fill="#263B40"/><circle cx="18" cy="24" r="2" fill="#FFFDF8"/></svg>`,
-      zoo: `<svg width="56" height="56" viewBox="0 0 64 64"><path d="M12 52 V24 A20 20 0 0 1 52 24 V52" fill="none" stroke="#89BCA0" stroke-width="6" stroke-linecap="round"/><path d="M12 52 V24 A20 20 0 0 1 52 24 V52" fill="none" stroke="#263B40" stroke-width="2.2" stroke-linecap="round"/><circle cx="32" cy="36" r="7" fill="#F2C14E" stroke="#263B40" stroke-width="2"/><circle cx="24" cy="27" r="3" fill="#F2C14E" stroke="#263B40" stroke-width="1.8"/><circle cx="32" cy="24" r="3" fill="#F2C14E" stroke="#263B40" stroke-width="1.8"/><circle cx="40" cy="27" r="3" fill="#F2C14E" stroke="#263B40" stroke-width="1.8"/></svg>`,
-      botanic: `<svg width="56" height="56" viewBox="0 0 64 64"><path d="M10 48 A22 22 0 0 1 54 48 Z" fill="#D5ECE0" stroke="#263B40" stroke-width="2.3"/><path d="M32 26 V48 M21 30 V48 M43 30 V48" stroke="#263B40" stroke-width="1.6" opacity="0.6"/><path d="M32 48 Q24 36 22 32 Q30 34 32 42 Q36 32 44 31 Q40 40 32 48 Z" fill="#5FA37D" stroke="#263B40" stroke-width="1.8"/></svg>`,
-      beach: `<svg width="56" height="56" viewBox="0 0 64 64"><path d="M8 46 Q20 42 32 46 T56 46 V54 H8 Z" fill="#9AC6DB" stroke="#263B40" stroke-width="2.1"/><line x1="28" y1="22" x2="24" y2="45" stroke="#263B40" stroke-width="2.6" stroke-linecap="round"/><path d="M12 24 Q28 10 44 26 Z" fill="#E86F51" stroke="#263B40" stroke-width="2.2" stroke-linejoin="round"/><circle cx="48" cy="16" r="5" fill="#F2C14E" stroke="#263B40" stroke-width="2"/></svg>`,
-      pier: `<svg width="56" height="56" viewBox="0 0 64 64"><line x1="10" y1="34" x2="54" y2="34" stroke="#A6794E" stroke-width="5" stroke-linecap="round"/><line x1="10" y1="34" x2="54" y2="34" stroke="#263B40" stroke-width="2" stroke-linecap="round"/><line x1="18" y1="36" x2="18" y2="50" stroke="#263B40" stroke-width="3"/><line x1="32" y1="36" x2="32" y2="50" stroke="#263B40" stroke-width="3"/><line x1="46" y1="36" x2="46" y2="50" stroke="#263B40" stroke-width="3"/><path d="M8 48 Q20 44 32 48 T56 48" fill="none" stroke="#6FA6C2" stroke-width="3" stroke-linecap="round"/><circle cx="46" cy="20" r="4" fill="#F2C14E" stroke="#263B40" stroke-width="1.8"/></svg>`,
-      library: `<svg width="56" height="56" viewBox="0 0 64 64"><path d="M10 18 Q21 15 32 20 V48 Q21 43 10 46 Z" fill="#FFFDF8" stroke="#263B40" stroke-width="2.3" stroke-linejoin="round"/><path d="M54 18 Q43 15 32 20 V48 Q43 43 54 46 Z" fill="#F2E3C9" stroke="#263B40" stroke-width="2.3" stroke-linejoin="round"/><path d="M16 26 H26 M16 33 H26 M38 26 H48 M38 33 H48" stroke="#6FA6C2" stroke-width="2.2" stroke-linecap="round"/></svg>`,
-      pagoda: `<svg width="56" height="56" viewBox="0 0 64 64"><line x1="32" y1="6" x2="32" y2="14" stroke="#263B40" stroke-width="2.4" stroke-linecap="round"/><path d="M22 20 Q32 12 42 20 Z" fill="#E86F51" stroke="#263B40" stroke-width="2.1" stroke-linejoin="round"/><rect x="25" y="20" width="14" height="8" fill="#FFFDF8" stroke="#263B40" stroke-width="2"/><path d="M16 34 Q32 24 48 34 Z" fill="#E86F51" stroke="#263B40" stroke-width="2.1" stroke-linejoin="round"/><rect x="21" y="34" width="22" height="9" fill="#FFFDF8" stroke="#263B40" stroke-width="2"/><path d="M11 49 Q32 39 53 49 Z" fill="#E86F51" stroke="#263B40" stroke-width="2.1" stroke-linejoin="round"/><rect x="17" y="49" width="30" height="6" fill="#EDE0C9" stroke="#263B40" stroke-width="2"/></svg>`,
-      synagogue: `<svg width="56" height="56" viewBox="0 0 64 64"><rect x="14" y="26" width="36" height="26" rx="2" fill="#F5EBD8" stroke="#263B40" stroke-width="2.3"/><path d="M20 26 Q32 10 44 26 Z" fill="#9AC6DB" stroke="#263B40" stroke-width="2.3"/><polygon points="32,31 38,42 26,42" fill="none" stroke="#263B40" stroke-width="1.8"/><polygon points="32,45 38,34 26,34" fill="none" stroke="#263B40" stroke-width="1.8"/></svg>`,
-      monastery: `<svg width="56" height="56" viewBox="0 0 64 64"><rect x="12" y="28" width="40" height="24" rx="2" fill="#EDE0C9" stroke="#263B40" stroke-width="2.3"/><polygon points="32,10 42,22 22,22" fill="#E86F51" stroke="#263B40" stroke-width="2.2" stroke-linejoin="round"/><rect x="24" y="22" width="16" height="10" fill="#FFFDF8" stroke="#263B40" stroke-width="2"/><circle cx="32" cy="27" r="2.5" fill="#F2C14E" stroke="#263B40" stroke-width="1.5"/><path d="M26 52 V40 A6 6 0 0 1 38 40 V52 Z" fill="#89BCA0" stroke="#263B40" stroke-width="2"/></svg>`,
-      obelisk: `<svg width="56" height="56" viewBox="0 0 64 64"><polygon points="32,7 36,15 39,48 25,48 28,15" fill="#F2E3C9" stroke="#263B40" stroke-width="2.3" stroke-linejoin="round"/><rect x="18" y="48" width="28" height="6" rx="1.5" fill="#EDE0C9" stroke="#263B40" stroke-width="2.2"/><circle cx="48" cy="18" r="4" fill="#F2C14E" stroke="#263B40" stroke-width="1.8"/></svg>`,
-      statue: `<svg width="56" height="56" viewBox="0 0 64 64"><path d="M23 54 L26 28 H38 L41 54 Z" fill="#89BCA0" stroke="#263B40" stroke-width="2.3" stroke-linejoin="round"/><circle cx="32" cy="23" r="5.5" fill="#9FD0B5" stroke="#263B40" stroke-width="2.2"/><path d="M38 30 L47 16" stroke="#263B40" stroke-width="2.8" stroke-linecap="round"/><circle cx="48" cy="13" r="3.8" fill="#F2C14E" stroke="#263B40" stroke-width="1.8"/></svg>`,
-      mausoleum: `<svg width="56" height="56" viewBox="0 0 64 64"><rect x="18" y="34" width="28" height="18" fill="#FFFDF8" stroke="#263B40" stroke-width="2.2"/><path d="M22 34 Q22 14 32 12 Q42 14 42 34 Z" fill="#FFFDF8" stroke="#263B40" stroke-width="2.2"/><rect x="10" y="22" width="5" height="30" rx="1" fill="#F2E3C9" stroke="#263B40" stroke-width="2"/><rect x="49" y="22" width="5" height="30" rx="1" fill="#F2E3C9" stroke="#263B40" stroke-width="2"/><path d="M28 52 V42 A4 4 0 0 1 36 42 V52 Z" fill="#9AC6DB" stroke="#263B40" stroke-width="1.8"/></svg>`,
-      ruins: `<svg width="56" height="56" viewBox="0 0 64 64"><rect x="10" y="48" width="44" height="6" rx="1.5" fill="#EDE0C9" stroke="#263B40" stroke-width="2.2"/><rect x="15" y="18" width="8" height="30" fill="#F5EBD8" stroke="#263B40" stroke-width="2.2"/><rect x="28" y="24" width="8" height="24" fill="#F5EBD8" stroke="#263B40" stroke-width="2.2"/><rect x="41" y="32" width="8" height="16" fill="#F5EBD8" stroke="#263B40" stroke-width="2.2"/><path d="M12 18 H30" stroke="#263B40" stroke-width="3.2" stroke-linecap="round"/></svg>`,
-      windmill: `<svg width="56" height="56" viewBox="0 0 64 64"><path d="M22 54 L26 28 H38 L42 54 Z" fill="#E86F51" stroke="#263B40" stroke-width="2.3" stroke-linejoin="round"/><g transform="rotate(45 32 30)"><rect x="29.5" y="10" width="5" height="40" rx="2" fill="#F2C14E" stroke="#263B40" stroke-width="2"/><rect x="12" y="27.5" width="40" height="5" rx="2" fill="#F2C14E" stroke="#263B40" stroke-width="2"/></g><circle cx="32" cy="30" r="4" fill="#FFFDF8" stroke="#263B40" stroke-width="2.1"/></svg>`,
-      capitol: `<svg width="56" height="56" viewBox="0 0 64 64"><rect x="10" y="34" width="44" height="18" rx="2" fill="#FFFDF8" stroke="#263B40" stroke-width="2.3"/><path d="M20 34 Q20 14 32 14 Q44 14 44 34 Z" fill="#EDE0C9" stroke="#263B40" stroke-width="2.3"/><line x1="32" y1="8" x2="32" y2="14" stroke="#263B40" stroke-width="2.3" stroke-linecap="round"/><path d="M18 39 V48 M26 39 V48 M38 39 V48 M46 39 V48" stroke="#6FA6C2" stroke-width="2.2" stroke-linecap="round"/></svg>`,
-      cityhall: `<svg width="56" height="56" viewBox="0 0 64 64"><rect x="12" y="26" width="40" height="26" rx="2" fill="#F2E3C9" stroke="#263B40" stroke-width="2.3"/><rect x="25" y="16" width="14" height="10" fill="#FFFDF8" stroke="#263B40" stroke-width="2"/><line x1="32" y1="8" x2="32" y2="16" stroke="#263B40" stroke-width="2.2"/><polygon points="32,8 41,11 32,14" fill="#E86F51" stroke="#263B40" stroke-width="1.5"/><rect x="28" y="38" width="8" height="14" fill="#89BCA0" stroke="#263B40" stroke-width="2"/></svg>`,
-      gate_east: `<svg width="56" height="56" viewBox="0 0 64 64"><path d="M10 24 Q32 14 54 24 L48 30 H16 Z" fill="#4E676C" stroke="#263B40" stroke-width="2.2" stroke-linejoin="round"/><rect x="14" y="30" width="36" height="22" fill="#EDE0C9" stroke="#263B40" stroke-width="2.3"/><path d="M25 52 V39 A7 7 0 0 1 39 39 V52 Z" fill="#E86F51" stroke="#263B40" stroke-width="2.1"/></svg>`,
-      memorial: `<svg width="56" height="56" viewBox="0 0 64 64"><rect x="12" y="18" width="40" height="6" rx="1.5" fill="#EDE0C9" stroke="#263B40" stroke-width="2.2"/><rect x="14" y="24" width="36" height="24" fill="#FFFDF8" stroke="#263B40" stroke-width="2.2"/><line x1="21" y1="24" x2="21" y2="48" stroke="#263B40" stroke-width="2.2"/><line x1="32" y1="24" x2="32" y2="48" stroke="#263B40" stroke-width="2.2"/><line x1="43" y1="24" x2="43" y2="48" stroke="#263B40" stroke-width="2.2"/><rect x="8" y="48" width="48" height="6" rx="1.5" fill="#F2E3C9" stroke="#263B40" stroke-width="2.2"/></svg>`
-    };
+    const PRELOADED_ICONS = new Set();
+
+    function iconUrl(key) {
+      const safe = /^[a-z_]+$/.test(key || "") ? key : "monument";
+      return `${ICON_DIR}/${safe}.svg`;
+    }
+
+    function iconImgHtml(key) {
+      return `<img src="${iconUrl(key)}" alt="" width="56" height="56" decoding="async" onerror="this.onerror=null;this.src='${ICON_DIR}/monument.svg'" />`;
+    }
+
+    function preloadRoundIcons(landmarks) {
+      for (const lm of landmarks) {
+        const url = iconUrl(lm.icon);
+        if (PRELOADED_ICONS.has(url)) continue;
+        PRELOADED_ICONS.add(url);
+        const img = new Image();
+        img.src = url;
+      }
+    }
 
     const SOUND_SVG_ON = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.8 5.5a9.5 9.5 0 0 1 0 13"/></svg>`;
     const SOUND_SVG_OFF = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor"/><line x1="22" y1="9" x2="16" y2="15"/><line x1="16" y1="9" x2="22" y2="15"/></svg>`;
@@ -1698,30 +1724,32 @@
     //  SCALE-AWARE SCORING
     // =========================================================================
     function cityScale(city) {
-      return Math.max(0.55, Math.min(1.5, city.spanKmW / 12.0));
+      const { minCityScale, maxCityScale, referenceSpanKm } = SCORING_CONFIG;
+      return Math.max(minCityScale, Math.min(maxCityScale, city.spanKmW / referenceSpanKm));
     }
 
     function gradeDistance(km, city) {
       const s = cityScale(city);
-      const tS = 0.40 * s, tA = 0.90 * s, tB = 1.80 * s, tC = 3.20 * s;
-      if (km <= tS) return { tier: "s", emoji: "🟩", label: "DEAD ON!", pts: 1000, keepStreak: true, confetti: 34, deadOnKm: tS };
+      const tS = SCORING_CONFIG.deadOnKm * s;
+      const tA = SCORING_CONFIG.nailItKm * s;
+      const tB = SCORING_CONFIG.prettyCloseKm * s;
+      const tC = SCORING_CONFIG.walkableKm * s;
+      if (km <= tS) return { tier: "s", emoji: "🟩", label: "DEAD ON!", pts: SCORING_CONFIG.pointsPerPin, keepStreak: true, confetti: 34, deadOnKm: tS };
       if (km <= tA) return { tier: "a", emoji: "🟩", label: "NAIL IT!", pts: Math.round(980 - ((km - tS) / (tA - tS)) * 160), keepStreak: true, confetti: 16, deadOnKm: tS };
       if (km <= tB) return { tier: "b", emoji: "🟨", label: "PRETTY CLOSE", pts: Math.round(810 - ((km - tA) / (tB - tA)) * 260), keepStreak: true, confetti: 8, deadOnKm: tS };
       if (km <= tC) return { tier: "c", emoji: "🟧", label: "WALKABLE", pts: Math.round(540 - ((km - tB) / (tC - tB)) * 290), keepStreak: false, confetti: 0, deadOnKm: tS };
-      return { tier: "d", emoji: "🟥", label: "SCENIC ROUTE", pts: Math.max(50, Math.round(240 - ((km - tC) / (4.0 * s)) * 190)), keepStreak: false, confetti: 0, deadOnKm: tS };
+      const tailSpan = SCORING_CONFIG.scenicTailKm * s;
+      return { tier: "d", emoji: "🟥", label: "SCENIC ROUTE", pts: Math.max(SCORING_CONFIG.minPoints, Math.round(240 - ((km - tC) / tailSpan) * 190)), keepStreak: false, confetti: 0, deadOnKm: tS };
     }
 
     function getPassportRank(total, maxTotal) {
       const pct = total / maxTotal;
-      if (pct >= 0.88) return "Local Legend";
-      if (pct >= 0.72) return "World Cartographer";
-      if (pct >= 0.56) return "Savvy Traveler";
-      if (pct >= 0.38) return "Happy Tourist";
-      return "Lost with a Map";
+      const hit = SCORING_CONFIG.ranks.find(r => pct >= r.minPct);
+      return hit ? hit.title : "Lost with a Map";
     }
 
     function formatKm(km) {
-      if (km < 0.08) return `${Math.round(km * 1000)} m`;
+      if (km < SCORING_CONFIG.metersCutoffKm) return `${Math.round(km * 1000)} m`;
       if (km < 1) return `${km.toFixed(2)} km`;
       return `${km.toFixed(1)} km`;
     }
@@ -2110,7 +2138,7 @@
             <span class="passport-rank">Live Wiki</span>
           </div>
           <div class="stamp-stage">
-            <div class="sticker-box" aria-hidden="true">${STICKERS.monument}</div>
+            <div class="sticker-box" aria-hidden="true">${iconImgHtml("monument")}</div>
             <div class="landmark-meta">
               <div class="landmark-kicker">${city ? city.country : "World Atlas"}</div>
               <div class="landmark-title">${city ? city.name : "Picking a city…"}</div>
@@ -2128,7 +2156,7 @@
             <span class="round-badge">Connection Hiccup</span>
           </div>
           <div class="stamp-stage">
-            <div class="sticker-box" aria-hidden="true">${STICKERS.lighthouse}</div>
+            <div class="sticker-box" aria-hidden="true">${iconImgHtml("lighthouse")}</div>
             <div class="landmark-meta">
               <div class="landmark-kicker">Wikipedia API</div>
               <div class="landmark-title">Couldn't load landmarks</div>
@@ -2149,7 +2177,7 @@
       }
 
       if (state.phase === "summary") {
-        const maxTotal = state.queue.length * 1000;
+        const maxTotal = state.queue.length * SCORING_CONFIG.pointsPerPin;
         const avgKm = state.results.reduce((s, r) => s + r.km, 0) / state.results.length;
         const rank = getPassportRank(state.score, maxTotal);
 
@@ -2208,7 +2236,7 @@
 
       const lm = state.queue[state.roundIdx];
       const latest = state.phase === "reveal" ? state.results[state.results.length - 1] : null;
-      const iconSvg = STICKERS[lm.icon] || STICKERS.monument;
+      const iconHtml = iconImgHtml(lm.icon);
 
       postcardPanel.innerHTML = `
         <div class="postcard-header">
@@ -2217,7 +2245,7 @@
         </div>
 
         <div class="stamp-stage">
-          <div class="sticker-box" aria-hidden="true">${iconSvg}</div>
+          <div class="sticker-box" aria-hidden="true">${iconHtml}</div>
           <div class="landmark-meta">
             <div class="landmark-kicker">${city.name}</div>
             <div class="landmark-title">${lm.name}</div>
@@ -2627,6 +2655,7 @@
         state.results = [];
       }
 
+      preloadRoundIcons(landmarks);
       renderHeaderAndStats();
       renderPostcard();
       showCityOnVectorMap(city, landmarks);
