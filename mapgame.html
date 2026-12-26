@@ -305,6 +305,13 @@
       touch-action: none;
     }
 
+    .map-stage {
+      position: absolute;
+      inset: 0;
+      transform-origin: 0 0;
+      will-change: transform;
+    }
+
     canvas#map-canvas {
       position: absolute;
       inset: 0;
@@ -325,8 +332,65 @@
       z-index: 2;
     }
 
+    svg#city-map.panning { cursor: grab; }
     svg#city-map.dragging { cursor: grabbing; }
     svg#city-map.locked { cursor: default; }
+
+    svg#map-hud {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 4;
+    }
+
+    .zoom-controls {
+      position: absolute;
+      top: 10px;
+      right: 10px;
+      z-index: 5;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .zoom-btn {
+      appearance: none;
+      width: 32px;
+      height: 32px;
+      border-radius: 10px;
+      border: 1.6px solid var(--border-ink);
+      background: rgba(255, 253, 248, 0.94);
+      color: var(--ink);
+      font-family: var(--font-display);
+      font-size: 16px;
+      font-weight: 900;
+      line-height: 1;
+      cursor: pointer;
+      display: grid;
+      place-items: center;
+      box-shadow: 0 1px 4px rgba(38, 59, 64, 0.12);
+      transition: background 0.12s ease, transform 0.1s ease;
+    }
+
+    .zoom-btn:hover {
+      background: var(--butter-soft);
+      transform: translateY(-1px);
+    }
+
+    .zoom-btn:active {
+      transform: translateY(0);
+    }
+
+    .zoom-btn.reset-btn {
+      font-size: 11px;
+      font-family: var(--font-mono);
+    }
+
+    .zoom-btn.hidden {
+      display: none;
+    }
 
     canvas#confetti-canvas {
       position: absolute;
@@ -874,11 +938,20 @@
     <main class="game-grid">
       <section class="map-frame" aria-label="Interactive city map">
         <div class="map-inner" id="map-inner">
-          <canvas id="map-canvas" width="920" height="690"></canvas>
-          <svg id="city-map" viewBox="0 0 920 690" role="img" aria-label="City street map">
-            <g id="map-overlay"></g>
+          <div class="map-stage" id="map-stage">
+            <canvas id="map-canvas" width="920" height="690"></canvas>
+            <svg id="city-map" viewBox="0 0 920 690" role="img" aria-label="City street map">
+              <g id="map-overlay"></g>
+            </svg>
+          </div>
+          <svg id="map-hud" viewBox="0 0 920 690" aria-hidden="true">
             <g id="map-compass"></g>
           </svg>
+          <div class="zoom-controls" aria-label="Map zoom controls">
+            <button type="button" class="zoom-btn" id="zoom-in" title="Zoom in (+)">+</button>
+            <button type="button" class="zoom-btn" id="zoom-out" title="Zoom out (-)">&minus;</button>
+            <button type="button" class="zoom-btn reset-btn hidden" id="zoom-reset" title="Reset zoom (0)">1&times;</button>
+          </div>
           <div class="map-loading" id="map-loading">
             <div class="spinner-dot"></div>
             <span id="map-loading-text">Unfolding map…</span>
@@ -1400,10 +1473,15 @@
     // =========================================================================
     //  DOM & SVG HELPERS
     // =========================================================================
+    const mapInner = document.getElementById("map-inner");
+    const mapStage = document.getElementById("map-stage");
     const mapCanvas = document.getElementById("map-canvas");
     const svg = document.getElementById("city-map");
     const mapOverlay = document.getElementById("map-overlay");
     const mapCompass = document.getElementById("map-compass");
+    const zoomInBtn = document.getElementById("zoom-in");
+    const zoomOutBtn = document.getElementById("zoom-out");
+    const zoomResetBtn = document.getElementById("zoom-reset");
     const mapLoading = document.getElementById("map-loading");
     const mapLoadingText = document.getElementById("map-loading-text");
     const mapHint = document.getElementById("map-hint");
@@ -1429,6 +1507,57 @@
     document.getElementById("tiny-footer").textContent = `Real Web Mercator street maps & Haversine distance grading · ${CITIES.length} world cities (${DAILY_CITIES.length} over 1M + US/Canada 200k+).`;
     soundIcon.innerHTML = SOUND_SVG_ON;
 
+    // Zoom & Pan state (in mapInner CSS pixels)
+    const zoomState = { scale: 1, tx: 0, ty: 0 };
+    const MIN_ZOOM = 1, MAX_ZOOM = 4.2;
+
+    function clampZoomTransform() {
+      const rect = mapInner.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      const minX = rect.width * (1 - zoomState.scale);
+      const minY = rect.height * (1 - zoomState.scale);
+      zoomState.tx = Math.min(0, Math.max(minX, zoomState.tx));
+      zoomState.ty = Math.min(0, Math.max(minY, zoomState.ty));
+    }
+
+    function applyZoomTransform(rerender = true) {
+      clampZoomTransform();
+      mapStage.style.transform = `translate(${zoomState.tx.toFixed(1)}px, ${zoomState.ty.toFixed(1)}px) scale(${zoomState.scale.toFixed(4)})`;
+      const isZoomed = zoomState.scale > 1.02;
+      zoomResetBtn.classList.toggle("hidden", !isZoomed);
+      zoomResetBtn.textContent = `${zoomState.scale.toFixed(1).replace(/\.0$/, "")}×`;
+      svg.classList.toggle("panning", isZoomed);
+      if (rerender && projector) {
+        renderScaleBar();
+        renderOverlay();
+      }
+    }
+
+    function zoomAround(newScale, anchorClientX, anchorClientY) {
+      const clamped = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, newScale));
+      const rect = mapInner.getBoundingClientRect();
+      const ax = (anchorClientX !== undefined ? anchorClientX - rect.left : rect.width / 2);
+      const ay = (anchorClientY !== undefined ? anchorClientY - rect.top : rect.height / 2);
+      const mapX = (ax - zoomState.tx) / zoomState.scale;
+      const mapY = (ay - zoomState.ty) / zoomState.scale;
+      zoomState.scale = clamped;
+      zoomState.tx = ax - mapX * clamped;
+      zoomState.ty = ay - mapY * clamped;
+      if (clamped <= 1.005) {
+        zoomState.scale = 1;
+        zoomState.tx = 0;
+        zoomState.ty = 0;
+      }
+      applyZoomTransform(true);
+    }
+
+    function resetZoom(rerender = true) {
+      zoomState.scale = 1;
+      zoomState.tx = 0;
+      zoomState.ty = 0;
+      applyZoomTransform(rerender);
+    }
+
     let projector = null;
     const SVG_NS = "http://www.w3.org/2000/svg";
     function el(tag, attrs = {}, parent = null) {
@@ -1440,48 +1569,59 @@
 
     function renderScaleBar() {
       mapCompass.innerHTML = "";
-      const kmPx = projector.pxPerKm();
-      const barKm = kmPx > 140 ? 0.5 : (kmPx < 42 ? 2 : 1);
-      const barPx = Math.round(kmPx * barKm);
+      const kmPx = projector.pxPerKm() * zoomState.scale;
+      const niceSteps = [5, 2, 1, 0.5, 0.25, 0.1];
+      let barKm = 1;
+      for (const s of niceSteps) {
+        const px = kmPx * s;
+        if (px >= 48 && px <= 155) { barKm = s; break; }
+      }
+      const barPx = Math.max(36, Math.min(165, Math.round(kmPx * barKm)));
       const bgW = barPx + 74;
       const pill = el("g", { transform: `translate(${W - bgW - 14}, ${H - 50})` }, mapCompass);
       el("rect", {
         x: 0, y: 0, width: bgW, height: 36, rx: 11,
-        fill: "rgba(255, 253, 248, 0.92)", stroke: "#263B40", "stroke-width": 2
+        fill: "rgba(255, 253, 248, 0.92)", stroke: "#263B40", "stroke-width": 1.8
       }, pill);
-      el("line", { x1: 14, y1: 24, x2: 14 + barPx, y2: 24, stroke: "#263B40", "stroke-width": 2.5, "stroke-linecap": "round" }, pill);
-      el("line", { x1: 14, y1: 19, x2: 14, y2: 28, stroke: "#263B40", "stroke-width": 2.1 }, pill);
-      el("line", { x1: 14 + barPx, y1: 19, x2: 14 + barPx, y2: 28, stroke: "#263B40", "stroke-width": 2.1 }, pill);
+      el("line", { x1: 14, y1: 24, x2: 14 + barPx, y2: 24, stroke: "#263B40", "stroke-width": 2.4, "stroke-linecap": "round" }, pill);
+      el("line", { x1: 14, y1: 19, x2: 14, y2: 28, stroke: "#263B40", "stroke-width": 2 }, pill);
+      el("line", { x1: 14 + barPx, y1: 19, x2: 14 + barPx, y2: 28, stroke: "#263B40", "stroke-width": 2 }, pill);
       const st = el("text", { x: 14 + barPx / 2, y: 15, "text-anchor": "middle", "font-size": "11.5", "font-weight": "800", fill: "#263B40" }, pill);
-      st.textContent = barKm < 1 ? "500 m" : `${barKm} km`;
+      st.textContent = barKm < 1 ? `${Math.round(barKm * 1000)} m` : `${barKm} km`;
 
       const cx = bgW - 22, cy = 18;
-      el("circle", { cx, cy, r: 11.5, fill: "#FBF6EC", stroke: "#263B40", "stroke-width": 1.8 }, pill);
+      el("circle", { cx, cy, r: 11.5, fill: "#FBF6EC", stroke: "#263B40", "stroke-width": 1.7 }, pill);
       el("polygon", { points: `${cx},${cy - 7.5} ${cx + 3.2},${cy} ${cx},${cy + 2} ${cx - 3.2},${cy}`, fill: "#E86F51" }, pill);
       el("polygon", { points: `${cx},${cy + 7.5} ${cx + 3.2},${cy} ${cx},${cy - 2} ${cx - 3.2},${cy}`, fill: "#B8C4C7" }, pill);
     }
 
+    function pinScale() {
+      return 1 / Math.pow(zoomState.scale, 0.82);
+    }
+
     function drawStickerPin(x, y, color = "#E86F51", animate = true, parent = mapOverlay) {
-      const g = el("g", { transform: `translate(${x}, ${y})` }, parent);
+      const s = pinScale();
+      const g = el("g", { transform: `translate(${x}, ${y}) scale(${s.toFixed(3)})` }, parent);
       const inner = el("g", animate ? { class: "pin-drop" } : {}, g);
-      el("ellipse", { cx: 0, cy: 1, rx: 9.5, ry: 4.2, fill: "rgba(38,59,64,0.32)" }, inner);
+      el("ellipse", { cx: 0, cy: 1, rx: 9.5, ry: 4.2, fill: "rgba(38,59,64,0.26)" }, inner);
       el("path", {
         d: "M 0 0 C -1.4 -5.5 -14 -18 -14 -29 A 14 14 0 1 1 14 -29 C 14 -18 1.4 -5.5 0 0 Z",
-        fill: color, stroke: "#263B40", "stroke-width": 2.8, "stroke-linejoin": "round"
+        fill: color, stroke: "#263B40", "stroke-width": 2.6, "stroke-linejoin": "round"
       }, inner);
-      el("circle", { cx: 0, cy: -29, r: 5.4, fill: "#FFFDF8", stroke: "#263B40", "stroke-width": 2.1 }, inner);
+      el("circle", { cx: 0, cy: -29, r: 5.4, fill: "#FFFDF8", stroke: "#263B40", "stroke-width": 2 }, inner);
       return g;
     }
 
     function drawTargetFlag(x, y, labelText = null, animate = true, parent = mapOverlay) {
-      const g = el("g", { transform: `translate(${x}, ${y})` }, parent);
+      const s = pinScale();
+      const g = el("g", { transform: `translate(${x}, ${y}) scale(${s.toFixed(3)})` }, parent);
       const inner = el("g", animate ? { class: "flag-pop" } : {}, g);
-      el("ellipse", { cx: 0, cy: 1, rx: 9.5, ry: 4.2, fill: "rgba(38,59,64,0.28)" }, inner);
-      el("circle", { cx: 0, cy: 0, r: 5.5, fill: "#2A7A55", stroke: "#FFFDF8", "stroke-width": 2.3 }, inner);
-      el("line", { x1: 0, y1: 0, x2: 0, y2: -35, stroke: "#263B40", "stroke-width": 3.2, "stroke-linecap": "round" }, inner);
+      el("ellipse", { cx: 0, cy: 1, rx: 9.5, ry: 4.2, fill: "rgba(38,59,64,0.24)" }, inner);
+      el("circle", { cx: 0, cy: 0, r: 5.5, fill: "#2A7A55", stroke: "#FFFDF8", "stroke-width": 2.2 }, inner);
+      el("line", { x1: 0, y1: 0, x2: 0, y2: -35, stroke: "#263B40", "stroke-width": 3, "stroke-linecap": "round" }, inner);
       el("path", {
         d: "M 0 -35 L 24 -27.5 L 0 -18.5 Z",
-        fill: "#4FA37A", stroke: "#263B40", "stroke-width": 2.3, "stroke-linejoin": "round"
+        fill: "#4FA37A", stroke: "#263B40", "stroke-width": 2.2, "stroke-linejoin": "round"
       }, inner);
       if (labelText) {
         const lbl = el("text", {
@@ -1496,14 +1636,19 @@
 
     function renderOverlay() {
       mapOverlay.innerHTML = "";
-      svg.classList.toggle("locked", state.phase !== "place");
+      svg.classList.toggle("locked", state.phase !== "place" && zoomState.scale <= 1.02);
+      const inv = pinScale();
 
       if (state.phase === "place") {
         if (state.guessXY) {
-          drawStickerPin(state.guessXY[0], state.guessXY[1], "#E86F51", !state.dragging);
-          mapHint.textContent = "Drag pin to fine-tune, then Lock it in!";
+          drawStickerPin(state.guessXY[0], state.guessXY[1], "#E86F51", !state.dragging && zoomState.scale <= 1.02);
+          mapHint.textContent = zoomState.scale > 1.02
+            ? "Drag to pan · Tap to move pin · Lock it in!"
+            : "Drag pin to nudge · Scroll/pinch to zoom";
         } else {
-          mapHint.textContent = "Tap anywhere on the map to drop your pin";
+          mapHint.textContent = zoomState.scale > 1.02
+            ? "Drag to pan · Tap to drop your pin"
+            : "Tap to drop pin · Scroll/pinch to zoom";
         }
       } else if (state.phase === "reveal") {
         const res = state.results[state.results.length - 1];
@@ -1514,22 +1659,22 @@
         el("circle", {
           cx: tx, cy: ty, r: rPx,
           fill: "rgba(79, 163, 122, 0.22)",
-          stroke: "#2A7A55", "stroke-width": 2, "stroke-dasharray": "5 4"
+          stroke: "#2A7A55", "stroke-width": (2 * inv).toFixed(2), "stroke-dasharray": `${(5 * inv).toFixed(1)} ${(4 * inv).toFixed(1)}`
         }, mapOverlay);
 
         el("line", {
           x1: gx, y1: gy, x2: tx, y2: ty,
-          stroke: "#263B40", "stroke-width": 3.4,
-          "stroke-dasharray": "8 6", "stroke-linecap": "round", class: "draw-line"
+          stroke: "#263B40", "stroke-width": (3.2 * inv).toFixed(2),
+          "stroke-dasharray": `${(8 * inv).toFixed(1)} ${(6 * inv).toFixed(1)}`, "stroke-linecap": "round", class: "draw-line"
         }, mapOverlay);
 
         const mx = (gx + tx) / 2, my = (gy + ty) / 2;
         const distTxt = formatKm(res.km);
         const pillW = Math.max(66, distTxt.length * 9.6 + 18);
-        const pg = el("g", { transform: `translate(${mx}, ${my - 14})` }, mapOverlay);
+        const pg = el("g", { transform: `translate(${mx}, ${my - 14 * inv}) scale(${inv.toFixed(3)})` }, mapOverlay);
         el("rect", {
           x: -pillW / 2, y: -12.5, width: pillW, height: 25, rx: 12.5,
-          fill: "#FFFDF8", stroke: "#263B40", "stroke-width": 2.3
+          fill: "#FFFDF8", stroke: "#263B40", "stroke-width": 2.2
         }, pg);
         const pt = el("text", {
           x: 0, y: 4.5, "text-anchor": "middle",
@@ -1550,11 +1695,11 @@
 
           el("line", {
             x1: gx, y1: gy, x2: tx, y2: ty,
-            stroke: "#263B40", "stroke-width": isHover ? 3.8 : 2.5,
-            "stroke-dasharray": "6 5", "stroke-linecap": "round"
+            stroke: "#263B40", "stroke-width": ((isHover ? 3.6 : 2.4) * inv).toFixed(2),
+            "stroke-dasharray": `${(6 * inv).toFixed(1)} ${(5 * inv).toFixed(1)}`, "stroke-linecap": "round"
           }, g);
 
-          el("circle", { cx: gx, cy: gy, r: isHover ? 7.5 : 5.5, fill: "#E86F51", stroke: "#263B40", "stroke-width": 2 }, g);
+          el("circle", { cx: gx, cy: gy, r: ((isHover ? 7.5 : 5.5) * inv).toFixed(2), fill: "#E86F51", stroke: "#263B40", "stroke-width": (2 * inv).toFixed(2) }, g);
           drawTargetFlag(tx, ty, isHover ? `${res.landmark.name} (${formatKm(res.km)})` : null, false, g);
         });
         mapHint.textContent = "Hover or tap any landmark to inspect it";
@@ -1761,6 +1906,7 @@
 
       const vp = computeViewport(city);
       projector = makeProjector(vp);
+      resetZoom(false);
 
       if (restoredDaily) {
         state.phase = "summary";
@@ -1816,6 +1962,7 @@
       state.score += grade.pts;
       state.results.push({ landmark: lm, guessXY: [gx, gy], trueXY, km, pts: grade.pts, grade });
       state.phase = "reveal";
+      resetZoom(false);
 
       if (grade.tier === "s") playSound("stamp-s");
       else if (grade.keepStreak) playSound("stamp-good");
@@ -1823,6 +1970,7 @@
 
       if (grade.confetti > 0) burstConfetti(trueXY[0] / W, trueXY[1] / H, grade.confetti);
 
+      renderScaleBar();
       renderHeaderAndStats();
       renderPostcard();
       renderOverlay();
@@ -1830,6 +1978,7 @@
 
     function advanceRound() {
       if (state.phase !== "reveal") return;
+      resetZoom(false);
       if (state.roundIdx + 1 < state.queue.length) {
         state.roundIdx++;
         state.phase = "place";
@@ -1845,13 +1994,14 @@
         playSound("finish");
         burstConfetti(0.5, 0.35, 42);
       }
+      renderScaleBar();
       renderHeaderAndStats();
       renderPostcard();
       renderOverlay();
     }
 
     // =========================================================================
-    //  EVENTS
+    //  EVENTS (ZOOM, PAN, PINCH, PIN DROP & KEYBOARD)
     // =========================================================================
     modeDailyBtn.addEventListener("click", () => {
       if (state.mode === "daily") return;
@@ -1877,10 +2027,31 @@
       if (state.soundOn) playSound("click");
     });
 
-    function getSvgPoint(evt) {
+    zoomInBtn.addEventListener("click", () => {
+      playSound("click");
+      zoomAround(zoomState.scale * 1.45);
+    });
+
+    zoomOutBtn.addEventListener("click", () => {
+      playSound("click");
+      zoomAround(zoomState.scale / 1.45);
+    });
+
+    zoomResetBtn.addEventListener("click", () => {
+      playSound("click");
+      resetZoom(true);
+    });
+
+    mapInner.addEventListener("wheel", evt => {
+      evt.preventDefault();
+      const factor = evt.deltaY < 0 ? 1.18 : 1 / 1.18;
+      zoomAround(zoomState.scale * factor, evt.clientX, evt.clientY);
+    }, { passive: false });
+
+    function getSvgPoint(clientX, clientY) {
       const pt = svg.createSVGPoint();
-      pt.x = evt.clientX;
-      pt.y = evt.clientY;
+      pt.x = clientX;
+      pt.y = clientY;
       const p = pt.matrixTransform(svg.getScreenCTM().inverse());
       return [
         Math.max(10, Math.min(W - 10, Math.round(p.x * 10) / 10)),
@@ -1888,37 +2059,127 @@
       ];
     }
 
+    // Multi-pointer tracking for pinch-zoom, drag-pan (when zoomed), and pin-drop/nudge
+    const activePtrs = new Map();
+    let gesture = null;
+
+    function ptrDist(a, b) {
+      return Math.hypot(a.x - b.x, a.y - b.y);
+    }
+
     svg.addEventListener("pointerdown", evt => {
-      if (state.phase !== "place") return;
       evt.preventDefault();
       svg.setPointerCapture(evt.pointerId);
-      state.dragging = true;
-      svg.classList.add("dragging");
-      const firstDrop = !state.guessXY;
-      state.guessXY = getSvgPoint(evt);
-      playSound("pop");
-      renderOverlay();
-      if (firstDrop) renderPostcard();
+      activePtrs.set(evt.pointerId, { x: evt.clientX, y: evt.clientY });
+
+      if (activePtrs.size === 2) {
+        const [p1, p2] = Array.from(activePtrs.values());
+        gesture = {
+          kind: "pinch",
+          startDist: Math.max(10, ptrDist(p1, p2)),
+          startScale: zoomState.scale,
+          startTx: zoomState.tx,
+          startTy: zoomState.ty,
+          midX: (p1.x + p2.x) / 2,
+          midY: (p1.y + p2.y) / 2
+        };
+        state.dragging = false;
+        svg.classList.remove("dragging");
+        return;
+      }
+
+      if (activePtrs.size === 1) {
+        if (zoomState.scale > 1.02) {
+          // Zoomed in: drag pans, quick tap drops/moves pin
+          gesture = {
+            kind: "pan",
+            startX: evt.clientX,
+            startY: evt.clientY,
+            startTx: zoomState.tx,
+            startTy: zoomState.ty,
+            moved: false
+          };
+          svg.classList.add("dragging");
+        } else if (state.phase === "place") {
+          // At 1x: immediate pin drop & drag-to-nudge
+          gesture = { kind: "pin" };
+          state.dragging = true;
+          svg.classList.add("dragging");
+          const firstDrop = !state.guessXY;
+          state.guessXY = getSvgPoint(evt.clientX, evt.clientY);
+          playSound("pop");
+          renderOverlay();
+          if (firstDrop) renderPostcard();
+        }
+      }
     });
 
     svg.addEventListener("pointermove", evt => {
-      if (!state.dragging || state.phase !== "place") return;
+      if (!activePtrs.has(evt.pointerId)) return;
       evt.preventDefault();
-      state.guessXY = getSvgPoint(evt);
-      renderOverlay();
+      activePtrs.set(evt.pointerId, { x: evt.clientX, y: evt.clientY });
+
+      if (gesture && gesture.kind === "pinch" && activePtrs.size === 2) {
+        const [p1, p2] = Array.from(activePtrs.values());
+        const dist = Math.max(10, ptrDist(p1, p2));
+        const curMidX = (p1.x + p2.x) / 2;
+        const curMidY = (p1.y + p2.y) / 2;
+        const rect = mapInner.getBoundingClientRect();
+        const newScale = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, gesture.startScale * (dist / gesture.startDist)));
+        const ax0 = gesture.midX - rect.left;
+        const ay0 = gesture.midY - rect.top;
+        const mapX = (ax0 - gesture.startTx) / gesture.startScale;
+        const mapY = (ay0 - gesture.startTy) / gesture.startScale;
+        zoomState.scale = newScale;
+        zoomState.tx = (curMidX - rect.left) - mapX * newScale;
+        zoomState.ty = (curMidY - rect.top) - mapY * newScale;
+        applyZoomTransform(true);
+        return;
+      }
+
+      if (gesture && gesture.kind === "pan" && activePtrs.size === 1) {
+        const dx = evt.clientX - gesture.startX;
+        const dy = evt.clientY - gesture.startY;
+        if (Math.hypot(dx, dy) > 6) gesture.moved = true;
+        if (gesture.moved) {
+          zoomState.tx = gesture.startTx + dx;
+          zoomState.ty = gesture.startTy + dy;
+          applyZoomTransform(false);
+        }
+        return;
+      }
+
+      if (gesture && gesture.kind === "pin" && state.dragging && state.phase === "place") {
+        state.guessXY = getSvgPoint(evt.clientX, evt.clientY);
+        renderOverlay();
+      }
     });
 
-    function endDrag(evt) {
-      if (!state.dragging) return;
-      state.dragging = false;
-      svg.classList.remove("dragging");
+    function endPointer(evt) {
+      if (gesture && gesture.kind === "pan" && !gesture.moved && state.phase === "place") {
+        // Quick tap while zoomed in -> drop/move pin at exact zoomed coordinates!
+        const firstDrop = !state.guessXY;
+        state.guessXY = getSvgPoint(evt.clientX, evt.clientY);
+        playSound("pop");
+        renderOverlay();
+        if (firstDrop) renderPostcard();
+      }
+      activePtrs.delete(evt.pointerId);
+      if (activePtrs.size === 0) {
+        gesture = null;
+        state.dragging = false;
+        svg.classList.remove("dragging");
+      }
       try { svg.releasePointerCapture(evt.pointerId); } catch (_) {}
     }
-    svg.addEventListener("pointerup", endDrag);
-    svg.addEventListener("pointercancel", endDrag);
+    svg.addEventListener("pointerup", endPointer);
+    svg.addEventListener("pointercancel", endPointer);
 
     window.addEventListener("keydown", evt => {
       if (evt.target && ["INPUT", "TEXTAREA", "BUTTON"].includes(evt.target.tagName)) return;
+      if (evt.key === "+" || evt.key === "=") { evt.preventDefault(); zoomAround(zoomState.scale * 1.35); return; }
+      if (evt.key === "-" || evt.key === "_") { evt.preventDefault(); zoomAround(zoomState.scale / 1.35); return; }
+      if (evt.key === "0") { evt.preventDefault(); resetZoom(true); return; }
       if (evt.key === "Enter" || evt.key === " ") {
         if (state.phase === "place" && state.guessXY) { evt.preventDefault(); lockInGuess(); }
         else if (state.phase === "reveal") { evt.preventDefault(); advanceRound(); }
