@@ -314,12 +314,12 @@
       position: absolute;
       inset: 0;
       transform-origin: 0 0;
-      will-change: transform;
     }
 
     .map-bg-stage {
       z-index: 0;
       pointer-events: none;
+      will-change: transform;
     }
 
     .map-stage {
@@ -1718,15 +1718,16 @@
       clampZoomTransform();
       const tf = `translate(${zoomState.tx.toFixed(1)}px, ${zoomState.ty.toFixed(1)}px) scale(${zoomState.scale.toFixed(4)})`;
       mapBgStage.style.transform = tf;
-      mapStage.style.transform = tf;
+      // Keep #map-stage (SVG pins/flags) un-scaled at 1:1 native vector resolution!
+      mapStage.style.transform = "none";
       const isZoomed = zoomState.scale > 1.02;
       zoomResetBtn.classList.toggle("hidden", !isZoomed);
       zoomResetBtn.textContent = `${zoomState.scale.toFixed(1).replace(/\.0$/, "")}×`;
       svg.classList.toggle("panning", isZoomed);
       scheduleHdRender();
-      if (rerender && projector) {
-        renderScaleBar();
-        renderOverlay();
+      if (projector) {
+        if (rerender) renderScaleBar();
+        renderOverlay(false);
       }
     }
 
@@ -1754,6 +1755,18 @@
       zoomState.ty = 0;
       clearHdLayer();
       applyZoomTransform(rerender);
+    }
+
+    function mapToScreen(x, y) {
+      if (zoomState.scale <= 1.001) return [x, y];
+      const rect = mapInner.getBoundingClientRect();
+      if (!rect.width || !rect.height) return [x, y];
+      const pxX = zoomState.tx + (x / W) * rect.width * zoomState.scale;
+      const pxY = zoomState.ty + (y / H) * rect.height * zoomState.scale;
+      return [
+        Math.round((pxX / rect.width) * W * 10) / 10,
+        Math.round((pxY / rect.height) * H * 10) / 10
+      ];
     }
 
     let projector = null;
@@ -1793,30 +1806,26 @@
       el("polygon", { points: `${cx},${cy + 7.5} ${cx + 3.2},${cy} ${cx},${cy - 2} ${cx - 3.2},${cy}`, fill: "#B8C4C7" }, pill);
     }
 
-    function pinScale() {
-      return 1 / Math.pow(zoomState.scale, 0.82);
-    }
-
     function drawStickerPin(x, y, color = "#E86F51", animate = true, parent = mapOverlay) {
-      const s = pinScale();
-      const g = el("g", { transform: `translate(${x}, ${y}) scale(${s.toFixed(3)})` }, parent);
+      const [sx, sy] = mapToScreen(x, y);
+      const g = el("g", { transform: `translate(${sx}, ${sy})` }, parent);
       const inner = el("g", animate ? { class: "pin-drop" } : {}, g);
       el("ellipse", { cx: 0, cy: 1, rx: 9.5, ry: 4.2, fill: "rgba(38,59,64,0.26)" }, inner);
       el("path", {
         d: "M 0 0 C -1.4 -5.5 -14 -18 -14 -29 A 14 14 0 1 1 14 -29 C 14 -18 1.4 -5.5 0 0 Z",
-        fill: color, stroke: "#263B40", "stroke-width": 2.6, "stroke-linejoin": "round"
+        fill: color, stroke: "#263B40", "stroke-width": 2.4, "stroke-linejoin": "round"
       }, inner);
       el("circle", { cx: 0, cy: -29, r: 5.4, fill: "#FFFDF8", stroke: "#263B40", "stroke-width": 2 }, inner);
       return g;
     }
 
     function drawTargetFlag(x, y, labelText = null, animate = true, parent = mapOverlay) {
-      const s = pinScale();
-      const g = el("g", { transform: `translate(${x}, ${y}) scale(${s.toFixed(3)})` }, parent);
+      const [sx, sy] = mapToScreen(x, y);
+      const g = el("g", { transform: `translate(${sx}, ${sy})` }, parent);
       const inner = el("g", animate ? { class: "flag-pop" } : {}, g);
       el("ellipse", { cx: 0, cy: 1, rx: 9.5, ry: 4.2, fill: "rgba(38,59,64,0.24)" }, inner);
       el("circle", { cx: 0, cy: 0, r: 5.5, fill: "#2A7A55", stroke: "#FFFDF8", "stroke-width": 2.2 }, inner);
-      el("line", { x1: 0, y1: 0, x2: 0, y2: -35, stroke: "#263B40", "stroke-width": 3, "stroke-linecap": "round" }, inner);
+      el("line", { x1: 0, y1: 0, x2: 0, y2: -35, stroke: "#263B40", "stroke-width": 2.8, "stroke-linecap": "round" }, inner);
       el("path", {
         d: "M 0 -35 L 24 -27.5 L 0 -18.5 Z",
         fill: "#4FA37A", stroke: "#263B40", "stroke-width": 2.2, "stroke-linejoin": "round"
@@ -1832,14 +1841,13 @@
       return g;
     }
 
-    function renderOverlay() {
+    function renderOverlay(animate = true) {
       mapOverlay.innerHTML = "";
       svg.classList.toggle("locked", state.phase !== "place" && zoomState.scale <= 1.02);
-      const inv = pinScale();
 
       if (state.phase === "place") {
         if (state.guessXY) {
-          drawStickerPin(state.guessXY[0], state.guessXY[1], "#E86F51", !state.dragging && zoomState.scale <= 1.02);
+          drawStickerPin(state.guessXY[0], state.guessXY[1], "#E86F51", animate && !state.dragging && !gesture);
           mapHint.textContent = zoomState.scale > 1.02
             ? "Drag to pan · Tap to move pin · Lock it in!"
             : "Drag pin to nudge · Scroll/pinch to zoom";
@@ -1852,24 +1860,28 @@
         const res = state.results[state.results.length - 1];
         const [gx, gy] = res.guessXY;
         const [tx, ty] = res.trueXY;
+        const [sgx, sgy] = mapToScreen(gx, gy);
+        const [stx, sty] = mapToScreen(tx, ty);
 
-        const rPx = Math.max(10, res.grade.deadOnKm * projector.pxPerKm());
+        const rPx = Math.max(10, res.grade.deadOnKm * projector.pxPerKm() * zoomState.scale);
         el("circle", {
-          cx: tx, cy: ty, r: rPx,
+          cx: stx, cy: sty, r: rPx,
           fill: "rgba(79, 163, 122, 0.22)",
-          stroke: "#2A7A55", "stroke-width": (2 * inv).toFixed(2), "stroke-dasharray": `${(5 * inv).toFixed(1)} ${(4 * inv).toFixed(1)}`
+          stroke: "#2A7A55", "stroke-width": 2, "stroke-dasharray": "5 4"
         }, mapOverlay);
 
-        el("line", {
-          x1: gx, y1: gy, x2: tx, y2: ty,
-          stroke: "#263B40", "stroke-width": (3.2 * inv).toFixed(2),
-          "stroke-dasharray": `${(8 * inv).toFixed(1)} ${(6 * inv).toFixed(1)}`, "stroke-linecap": "round", class: "draw-line"
-        }, mapOverlay);
+        const lineAttrs = {
+          x1: sgx, y1: sgy, x2: stx, y2: sty,
+          stroke: "#263B40", "stroke-width": 3.2,
+          "stroke-dasharray": "8 6", "stroke-linecap": "round"
+        };
+        if (animate && !gesture) lineAttrs.class = "draw-line";
+        el("line", lineAttrs, mapOverlay);
 
-        const mx = (gx + tx) / 2, my = (gy + ty) / 2;
+        const mx = (sgx + stx) / 2, my = (sgy + sty) / 2;
         const distTxt = formatKm(res.km);
         const pillW = Math.max(66, distTxt.length * 9.6 + 18);
-        const pg = el("g", { transform: `translate(${mx}, ${my - 14 * inv}) scale(${inv.toFixed(3)})` }, mapOverlay);
+        const pg = el("g", { transform: `translate(${mx}, ${my - 14})` }, mapOverlay);
         el("rect", {
           x: -pillW / 2, y: -12.5, width: pillW, height: 25, rx: 12.5,
           fill: "#FFFDF8", stroke: "#263B40", "stroke-width": 2.2
@@ -1880,7 +1892,7 @@
         }, pg);
         pt.textContent = distTxt;
 
-        drawTargetFlag(tx, ty, res.landmark.name, true);
+        drawTargetFlag(tx, ty, res.landmark.name, animate && !gesture);
         drawStickerPin(gx, gy, "#E86F51", false);
         mapHint.textContent = `${res.landmark.name} — ${distTxt} away`;
       } else if (state.phase === "summary") {
@@ -1890,14 +1902,16 @@
           const g = el("g", { opacity: dim ? "0.22" : "1" }, mapOverlay);
           const [gx, gy] = res.guessXY;
           const [tx, ty] = res.trueXY;
+          const [sgx, sgy] = mapToScreen(gx, gy);
+          const [stx, sty] = mapToScreen(tx, ty);
 
           el("line", {
-            x1: gx, y1: gy, x2: tx, y2: ty,
-            stroke: "#263B40", "stroke-width": ((isHover ? 3.6 : 2.4) * inv).toFixed(2),
-            "stroke-dasharray": `${(6 * inv).toFixed(1)} ${(5 * inv).toFixed(1)}`, "stroke-linecap": "round"
+            x1: sgx, y1: sgy, x2: stx, y2: sty,
+            stroke: "#263B40", "stroke-width": isHover ? 3.6 : 2.4,
+            "stroke-dasharray": "6 5", "stroke-linecap": "round"
           }, g);
 
-          el("circle", { cx: gx, cy: gy, r: ((isHover ? 7.5 : 5.5) * inv).toFixed(2), fill: "#E86F51", stroke: "#263B40", "stroke-width": (2 * inv).toFixed(2) }, g);
+          el("circle", { cx: sgx, cy: sgy, r: isHover ? 7.5 : 5.5, fill: "#E86F51", stroke: "#263B40", "stroke-width": 2 }, g);
           drawTargetFlag(tx, ty, isHover ? `${res.landmark.name} (${formatKm(res.km)})` : null, false, g);
         });
         mapHint.textContent = "Hover or tap any landmark to inspect it";
@@ -2247,13 +2261,12 @@
     }, { passive: false });
 
     function getSvgPoint(clientX, clientY) {
-      const pt = svg.createSVGPoint();
-      pt.x = clientX;
-      pt.y = clientY;
-      const p = pt.matrixTransform(svg.getScreenCTM().inverse());
+      const rect = mapInner.getBoundingClientRect();
+      const mapU = (clientX - rect.left - zoomState.tx) / (rect.width * zoomState.scale);
+      const mapV = (clientY - rect.top - zoomState.ty) / (rect.height * zoomState.scale);
       return [
-        Math.max(10, Math.min(W - 10, Math.round(p.x * 10) / 10)),
-        Math.max(10, Math.min(H - 10, Math.round(p.y * 10) / 10))
+        Math.max(10, Math.min(W - 10, Math.round(mapU * W * 10) / 10)),
+        Math.max(10, Math.min(H - 10, Math.round(mapV * H * 10) / 10))
       ];
     }
 
