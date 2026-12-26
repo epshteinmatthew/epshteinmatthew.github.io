@@ -4,6 +4,29 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>LandmarkGuessr — Daily &amp; World City Landmark Game</title>
+  <meta name="description" content="Pin famous landmarks on label-free city maps across 2,987 world cities. Play the Daily 1M+ challenge or Free Play by continent!" />
+  <meta name="theme-color" content="#E86F51" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='18' fill='%23E86F51'/%3E%3Cpath d='M32 10C21.5 10 13 18.5 13 28.8C13 42.5 32 56 32 56C32 56 51 42.5 51 28.8C51 18.5 42.5 10 32 10Z' fill='%23FFFDF8' stroke='%23263B40' stroke-width='4' stroke-linejoin='round'/%3E%3Ccircle cx='32' cy='28.8' r='7.2' fill='%23F2C14E' stroke='%23263B40' stroke-width='3.5'/%3E%3C/svg%3E" />
+
+  <!-- Open Graph / Discord / Slack / iMessage Preview -->
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="LandmarkGuessr" />
+  <meta property="og:title" content="LandmarkGuessr — Pin Famous Landmarks on Real City Maps" />
+  <meta property="og:description" content="Drop pins on label-free pastel city maps across 2,987 world cities. Daily 1M+ city challenge &amp; endless Free Play." />
+  <meta property="og:url" content="https://epshteinmatthew.github.io/mapgame.html" />
+  <meta property="og:image" content="https://epshteinmatthew.github.io/mapgame-og.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="LandmarkGuessr cute pastel city map with pin and target flag" />
+
+  <!-- Twitter / X Card -->
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="LandmarkGuessr — Daily &amp; World City Landmark Game" />
+  <meta name="twitter:description" content="Drop pins on label-free pastel city maps across 2,987 world cities. Daily 1M+ city challenge &amp; endless Free Play." />
+  <meta name="twitter:image" content="https://epshteinmatthew.github.io/mapgame-og.png" />
+
+  <link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet" />
+  <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
   <style>
     :root {
       --paper: #FBF6EC;
@@ -133,7 +156,7 @@
       cursor: pointer;
       display: inline-flex;
       align-items: center;
-      gap: 5px;
+      white-space: nowrap;
       transition: background 0.14s ease, color 0.14s ease;
     }
 
@@ -309,47 +332,26 @@
       touch-action: none;
     }
 
-    .map-bg-stage,
-    .map-stage {
+    #map-gl {
       position: absolute;
       inset: 0;
-      transform-origin: 0 0;
-    }
-
-    .map-bg-stage {
+      width: 100%;
+      height: 100%;
       z-index: 0;
-      pointer-events: none;
-      will-change: transform;
+      background: #F3ECDF;
     }
 
-    .map-stage {
-      z-index: 2;
+    #map-gl .maplibregl-canvas {
+      cursor: crosshair;
     }
 
-    canvas#map-canvas {
-      position: absolute;
-      inset: 0;
-      width: 100%;
-      height: 100%;
-      display: block;
+    #map-gl.locked .maplibregl-canvas {
+      cursor: grab;
     }
 
-    canvas#map-hd {
-      position: absolute;
-      inset: 0;
-      width: 100%;
-      height: 100%;
-      display: block;
-      z-index: 1;
-      pointer-events: none;
-      transform-origin: 0 0;
-      will-change: transform;
-      opacity: 0;
-      transition: opacity 0.14s ease;
-    }
-
-    canvas#map-hd.visible {
-      opacity: 1;
+    #map-gl .maplibregl-ctrl-logo,
+    #map-gl .maplibregl-ctrl-attrib {
+      display: none !important;
     }
 
     svg#city-map {
@@ -358,14 +360,20 @@
       width: 100%;
       height: 100%;
       display: block;
-      cursor: crosshair;
+      z-index: 2;
+      pointer-events: none;
       user-select: none;
       -webkit-user-select: none;
     }
 
-    svg#city-map.panning { cursor: grab; }
-    svg#city-map.dragging { cursor: grabbing; }
-    svg#city-map.locked { cursor: default; }
+    svg#city-map .guess-pin-hit {
+      pointer-events: auto;
+      cursor: grab;
+    }
+
+    svg#city-map .guess-pin-hit:active {
+      cursor: grabbing;
+    }
 
     svg#map-hud {
       position: absolute;
@@ -383,24 +391,27 @@
       z-index: 5;
       display: flex;
       flex-direction: column;
+      align-items: flex-end;
       gap: 4px;
     }
 
     .zoom-btn {
       appearance: none;
-      width: 32px;
+      min-width: 32px;
       height: 32px;
+      padding: 0 7px;
       border-radius: 10px;
       border: 1.6px solid var(--border-ink);
-      background: rgba(255, 253, 248, 0.94);
+      background: rgba(255, 253, 248, 0.95);
       color: var(--ink);
       font-family: var(--font-display);
       font-size: 16px;
       font-weight: 900;
       line-height: 1;
       cursor: pointer;
-      display: grid;
-      place-items: center;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
       box-shadow: 0 1px 4px rgba(38, 59, 64, 0.12);
       transition: background 0.12s ease, transform 0.1s ease;
     }
@@ -417,10 +428,93 @@
     .zoom-btn.reset-btn {
       font-size: 11px;
       font-family: var(--font-mono);
+      letter-spacing: -0.02em;
     }
 
     .zoom-btn.hidden {
       display: none;
+    }
+
+    /* Share PNG Modal */
+    .share-modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      background: rgba(38, 59, 64, 0.48);
+      backdrop-filter: blur(4px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+
+    .share-modal-backdrop.hidden {
+      display: none;
+    }
+
+    .share-modal {
+      width: 100%;
+      max-width: 680px;
+      background: var(--cream-card);
+      border: 2px solid var(--ink);
+      border-radius: 20px;
+      padding: 16px;
+      box-shadow: 0 18px 48px rgba(38, 59, 64, 0.25);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .share-modal-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .share-modal-title {
+      font-family: var(--font-display);
+      font-size: 16px;
+      font-weight: 900;
+    }
+
+    .share-preview-img {
+      width: 100%;
+      height: auto;
+      display: block;
+      border-radius: 12px;
+      border: 1.5px solid rgba(38, 59, 64, 0.22);
+      background: #F7F1E3;
+    }
+
+    .share-modal-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .share-modal-actions .btn-primary {
+      flex: 1;
+      min-width: 130px;
+      padding: 10px 12px;
+      font-size: 13.5px;
+    }
+
+    .btn-ghost {
+      appearance: none;
+      border: 1.8px solid var(--border-ink);
+      background: var(--paper-dark);
+      color: var(--ink);
+      font-family: var(--font-display);
+      font-weight: 800;
+      font-size: 13px;
+      padding: 8px 14px;
+      border-radius: 12px;
+      cursor: pointer;
+    }
+
+    .btn-ghost:hover {
+      background: var(--butter-soft);
     }
 
     canvas#confetti-canvas {
@@ -979,15 +1073,10 @@
     <main class="game-grid">
       <section class="map-frame" aria-label="Interactive city map">
         <div class="map-inner" id="map-inner">
-          <div class="map-bg-stage" id="map-bg-stage">
-            <canvas id="map-canvas" width="920" height="690"></canvas>
-          </div>
-          <canvas id="map-hd" width="1472" height="1104"></canvas>
-          <div class="map-stage" id="map-stage">
-            <svg id="city-map" viewBox="0 0 920 690" role="img" aria-label="City street map">
-              <g id="map-overlay"></g>
-            </svg>
-          </div>
+          <div id="map-gl"></div>
+          <svg id="city-map" viewBox="0 0 920 690" role="img" aria-label="City street map">
+            <g id="map-overlay"></g>
+          </svg>
           <svg id="map-hud" viewBox="0 0 920 690" aria-hidden="true">
             <g id="map-compass"></g>
           </svg>
@@ -1003,8 +1092,8 @@
           <canvas id="confetti-canvas"></canvas>
         </div>
         <div class="map-caption">
-          <span class="hint-text" id="map-hint">Tap anywhere on the map to drop your pin</span>
-          <span>Map data &copy; Esri / OSM</span>
+          <span class="hint-text" id="map-hint">Click anywhere to drop your pin · Drag to pan</span>
+          <span>Vector map &copy; OpenFreeMap / OSM</span>
         </div>
       </section>
 
@@ -1031,7 +1120,23 @@
     </main>
 
     <div class="tiny-footer" id="tiny-footer">
-      Real Web Mercator street maps &amp; Haversine distance grading.
+      True vector street maps &amp; live Wikipedia landmarks.
+    </div>
+  </div>
+
+  <!-- Share PNG Postcard Modal -->
+  <div class="share-modal-backdrop hidden" id="share-modal-backdrop" role="dialog" aria-modal="true" aria-label="Share Score Card">
+    <div class="share-modal">
+      <div class="share-modal-head">
+        <span class="share-modal-title">Share Postcard</span>
+        <button type="button" class="btn-ghost" id="btn-close-share">Close</button>
+      </div>
+      <img class="share-preview-img" id="share-preview-img" alt="LandmarkGuessr score postcard" />
+      <div class="share-modal-actions">
+        <button type="button" class="btn-primary btn-share" id="btn-copy-png">Copy Image</button>
+        <button type="button" class="btn-primary btn-next" id="btn-download-png">Download PNG</button>
+        <button type="button" class="btn-ghost" id="btn-copy-text">Copy Text</button>
+      </div>
     </div>
   </div>
 
@@ -1314,56 +1419,8 @@
     }
 
     // =========================================================================
-    //  LIVE WEB MERCATOR TILE RENDERER + PASTEL SHADER
+    //  TRUE VECTOR MAP ENGINE (MAPLIBRE GL + OPENFREEMAP PASTEL NO-LABEL STYLE)
     // =========================================================================
-    function llToWorldPx(lat, lon, z) {
-      const n = Math.pow(2, z);
-      const x = ((lon + 180) / 360) * n * TILE_SIZE;
-      const rad = (lat * Math.PI) / 180;
-      const y = ((1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2) * n * TILE_SIZE;
-      return [x, y];
-    }
-
-    function computeViewport(city) {
-      const z = Math.max(13, city.zoom);
-      const [clat, clon] = city.center;
-      const [cx, cy] = llToWorldPx(clat, clon, z);
-      const earthCircKm = 40075.016686 * Math.cos((clat * Math.PI) / 180);
-      const worldPxPerKm = (Math.pow(2, z) * TILE_SIZE) / earthCircKm;
-      const halfW = (city.spanKmW * worldPxPerKm) / 2;
-      const halfH = halfW * (H / W);
-      return {
-        z, clat,
-        x0: cx - halfW, x1: cx + halfW,
-        y0: cy - halfH, y1: cy + halfH,
-        worldSize: Math.pow(2, z) * TILE_SIZE
-      };
-    }
-
-    function makeProjector(vp) {
-      return {
-        vp,
-        toXY(lat, lon) {
-          const [wx, wy] = llToWorldPx(lat, lon, vp.z);
-          return [
-            Math.round(((wx - vp.x0) / (vp.x1 - vp.x0)) * W * 10) / 10,
-            Math.round(((wy - vp.y0) / (vp.y1 - vp.y0)) * H * 10) / 10
-          ];
-        },
-        toLL(x, y) {
-          const wx = vp.x0 + (x / W) * (vp.x1 - vp.x0);
-          const wy = vp.y0 + (y / H) * (vp.y1 - vp.y0);
-          const lon = (wx / vp.worldSize) * 360 - 180;
-          const latRad = Math.atan(Math.sinh(Math.PI * (1 - (2 * wy) / vp.worldSize)));
-          return [(latRad * 180) / Math.PI, lon];
-        },
-        pxPerKm() {
-          const earthCircKm = 40075.016686 * Math.cos((vp.clat * Math.PI) / 180);
-          return ((vp.worldSize / earthCircKm) / (vp.x1 - vp.x0)) * W;
-        }
-      };
-    }
-
     function haversineKm(lat1, lon1, lat2, lon2) {
       const R = 6371;
       const toRad = d => (d * Math.PI) / 180;
@@ -1374,129 +1431,164 @@
       return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
     }
 
-    const TILE_CACHE = new Map();
-    function loadTileImage(url) {
-      if (TILE_CACHE.has(url)) return Promise.resolve(TILE_CACHE.get(url));
-      return new Promise(resolve => {
-        const img = new Image();
-        img.crossOrigin = "anonymous";
-        img.onload = () => {
-          if (TILE_CACHE.size > 350) TILE_CACHE.clear();
-          TILE_CACHE.set(url, img);
-          resolve(img);
-        };
-        img.onerror = () => resolve(null);
-        img.src = url;
-      });
-    }
-
-    function applyPastelGrade(ctx, cw = W, ch = H) {
-      try {
-        const imgData = ctx.getImageData(0, 0, cw, ch);
-        const d = imgData.data;
-        for (let i = 0; i < d.length; i += 4) {
-          const r = d[i], g = d[i + 1], b = d[i + 2];
-          const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-
-          let tRoad = (lum - 235) / 20;
-          if (tRoad < 0) tRoad = 0; else if (tRoad > 1) tRoad = 1;
-
-          let or_ = 239 + tRoad * 16;
-          let og_ = 230 + tRoad * 23;
-          let ob_ = 214 + tRoad * 34;
-
-          if (lum < 235) {
-            let tDark = (235 - lum) / 50;
-            if (tDark > 1) tDark = 1;
-            or_ -= tDark * 44;
-            og_ -= tDark * 46;
-            ob_ -= tDark * 44;
-          }
-
-          let ws1 = ((b - r) + 0.5) / 4.5;
-          if (ws1 > 0) {
-            if (ws1 > 1) ws1 = 1;
-            let ws2 = (218 - lum) / 9;
-            let ws3 = (lum - 180) / 12;
-            if (ws2 > 0 && ws3 > 0) {
-              if (ws2 > 1) ws2 = 1;
-              if (ws3 > 1) ws3 = 1;
-              const ws = ws1 * ws2 * ws3;
-              or_ = or_ * (1 - ws) + 165 * ws;
-              og_ = og_ * (1 - ws) + 207 * ws;
-              ob_ = ob_ * (1 - ws) + 228 * ws;
-            }
-          }
-
-          const pe = g - (r > b ? r : b);
-          if (pe > 1) {
-            let ps = (pe - 1) / 4;
-            if (ps > 1) ps = 1;
-            or_ = or_ * (1 - ps) + 184 * ps;
-            og_ = og_ * (1 - ps) + 220 * ps;
-            ob_ = ob_ * (1 - ps) + 190 * ps;
-          }
-
-          d[i] = or_ < 0 ? 0 : (or_ > 255 ? 255 : or_);
-          d[i + 1] = og_ < 0 ? 0 : (og_ > 255 ? 255 : og_);
-          d[i + 2] = ob_ < 0 ? 0 : (ob_ > 255 ? 255 : ob_);
+    function applyPastelVectorStyle(style) {
+      // Strip EVERY text / icon / highway shield symbol layer (100% label-free at all zooms!)
+      const layers = (style.layers || []).filter(l => l.type !== "symbol");
+      for (const l of layers) {
+        const id = l.id || "";
+        const paint = l.paint || (l.paint = {});
+        if (id === "background") {
+          paint["background-color"] = "#F3ECDF";
+        } else if (id === "water" || id === "water-intermittent") {
+          paint["fill-color"] = "#A2CEE3";
+        } else if (id.startsWith("waterway")) {
+          paint["line-color"] = "#9CC9DF";
+        } else if (id === "park" || id === "landcover-grass" || id === "landcover-grass-park") {
+          paint["fill-color"] = "#C5E3C5";
+          paint["fill-opacity"] = 0.85;
+        } else if (id === "landcover-wood") {
+          paint["fill-color"] = "#B5DAB8";
+          paint["fill-opacity"] = 0.72;
+        } else if (id === "landuse-cemetery") {
+          paint["fill-color"] = "#D6E4CE";
+        } else if (id === "landuse-hospital" || id === "landuse-school") {
+          paint["fill-color"] = "#EAE0CE";
+        } else if (id === "landuse-commercial" || id === "landuse-industrial") {
+          paint["fill-color"] = "rgba(229, 217, 196, 0.45)";
+        } else if (id === "building" || id === "building-top") {
+          paint["fill-color"] = "#E5DAC7";
+          paint["fill-outline-color"] = "#D4C6B0";
+        } else if (id.includes("motorway") && !id.includes("casing")) {
+          paint["line-color"] = "#F7D994";
+        } else if ((id.includes("trunk") || id.includes("primary")) && !id.includes("casing")) {
+          paint["line-color"] = "#FCE6B4";
+        } else if ((id.includes("secondary") || id.includes("tertiary")) && !id.includes("casing")) {
+          paint["line-color"] = "#FFF9EC";
+        } else if (id.includes("minor") && !id.includes("casing")) {
+          paint["line-color"] = "#FFFDF8";
+        } else if (id.includes("casing")) {
+          paint["line-color"] = id.includes("motorway") || id.includes("trunk") || id.includes("primary")
+            ? "#D7B484"
+            : "#D5CBB8";
         }
-        ctx.putImageData(imgData, 0, 0);
-      } catch (_) {}
+      }
+      style.layers = layers;
+      return style;
     }
 
-    let renderToken = 0;
-    async function renderLiveMap(city, vp) {
-      const token = ++renderToken;
+    let glMap = null;
+    let glMapReadyPromise = null;
+    let baseCityZoom = 12.5;
+    let baseCityBounds = null;
+
+    function ensureVectorMap() {
+      if (glMapReadyPromise) return glMapReadyPromise;
+      glMapReadyPromise = (async () => {
+        const resp = await fetch("https://tiles.openfreemap.org/styles/bright");
+        if (!resp.ok) throw new Error(`Map style HTTP ${resp.status}`);
+        const rawStyle = await resp.json();
+        const pastelStyle = applyPastelVectorStyle(rawStyle);
+
+        return new Promise(resolve => {
+          glMap = new maplibregl.Map({
+            container: "map-gl",
+            style: pastelStyle,
+            center: [0, 20],
+            zoom: 12,
+            minZoom: 9.5,
+            maxZoom: 18,
+            attributionControl: false,
+            dragRotate: false,
+            pitchWithRotate: false,
+            touchPitch: false,
+            preserveDrawingBuffer: true
+          });
+
+          glMap.on("move", () => {
+            renderScaleBar();
+            renderOverlay(false);
+            updateZoomUi();
+          });
+
+          glMap.on("click", evt => {
+            if (state.phase !== "place" || state.dragging) return;
+            const firstDrop = !state.guessLL;
+            state.guessLL = [evt.lngLat.lat, evt.lngLat.lng];
+            playSound("pop");
+            renderOverlay(true);
+            if (firstDrop) renderPostcard();
+          });
+
+          glMap.on("load", () => resolve(glMap));
+        });
+      })();
+      return glMapReadyPromise;
+    }
+
+    function llToSvg(lat, lon) {
+      if (!glMap) return [W / 2, H / 2];
+      const pt = glMap.project([lon, lat]);
+      const rect = mapInner.getBoundingClientRect();
+      const rw = rect.width || W;
+      const rh = rect.height || H;
+      return [
+        Math.round((pt.x / rw) * W * 10) / 10,
+        Math.round((pt.y / rh) * H * 10) / 10
+      ];
+    }
+
+    function clientToLL(clientX, clientY) {
+      if (!glMap) return [0, 0];
+      const rect = mapInner.getBoundingClientRect();
+      const ll = glMap.unproject([clientX - rect.left, clientY - rect.top]);
+      return [ll.lat, ll.lng];
+    }
+
+    function pxPerKmNow() {
+      if (!glMap) return 40;
+      const c = glMap.getCenter();
+      const z = glMap.getZoom();
+      const metersPerCssPx = (40075016.686 * Math.cos((c.lat * Math.PI) / 180)) / (512 * Math.pow(2, z));
+      const rect = mapInner.getBoundingClientRect();
+      const cssPxPerKm = 1000 / metersPerCssPx;
+      return cssPxPerKm * (W / (rect.width || W));
+    }
+
+    function computeBoundsForPoints(points) {
+      let minLat = Infinity, maxLat = -Infinity, minLon = Infinity, maxLon = -Infinity;
+      for (const [lat, lon] of points) {
+        if (lat < minLat) minLat = lat;
+        if (lat > maxLat) maxLat = lat;
+        if (lon < minLon) minLon = lon;
+        if (lon > maxLon) maxLon = lon;
+      }
+      // Guarantee a minimum ~3.5km span so tightly clustered landmarks don't over-zoom
+      const cLat = (minLat + maxLat) / 2;
+      const dLat = Math.max(0.025, maxLat - minLat);
+      const cosLat = Math.max(0.2, Math.cos((cLat * Math.PI) / 180));
+      const dLon = Math.max(0.032 / cosLat, maxLon - minLon);
+      return [
+        [minLon - dLon * 0.14, minLat - dLat * 0.14],
+        [maxLon + dLon * 0.14, maxLat + dLat * 0.14]
+      ];
+    }
+
+    async function showCityOnVectorMap(city, landmarks) {
       mapLoadingText.textContent = `Unfolding ${city.name}…`;
       mapLoading.classList.remove("hidden");
-
-      const tx0 = Math.floor(vp.x0 / TILE_SIZE);
-      const tx1 = Math.floor(vp.x1 / TILE_SIZE);
-      const ty0 = Math.floor(vp.y0 / TILE_SIZE);
-      const ty1 = Math.floor(vp.y1 / TILE_SIZE);
-      const n = Math.pow(2, vp.z);
-
-      const tasks = [];
-      for (let tx = tx0; tx <= tx1; tx++) {
-        for (let ty = ty0; ty <= ty1; ty++) {
-          const wrapX = ((tx % n) + n) % n;
-          if (ty < 0 || ty >= n) continue;
-          const url = `https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/${vp.z}/${ty}/${wrapX}`;
-          tasks.push(loadTileImage(url).then(img => ({ tx, ty, img })));
-        }
-      }
-
-      const tiles = await Promise.all(tasks);
-      if (token !== renderToken) return;
-
-      const offW = (tx1 - tx0 + 1) * TILE_SIZE;
-      const offH = (ty1 - ty0 + 1) * TILE_SIZE;
-      const off = document.createElement("canvas");
-      off.width = offW;
-      off.height = offH;
-      const octx = off.getContext("2d");
-      octx.fillStyle = "#EAE2D3";
-      octx.fillRect(0, 0, offW, offH);
-
-      for (const { tx, ty, img } of tiles) {
-        if (img) octx.drawImage(img, (tx - tx0) * TILE_SIZE, (ty - ty0) * TILE_SIZE, TILE_SIZE, TILE_SIZE);
-      }
-
-      const ctx = mapCanvas.getContext("2d", { willReadFrequently: true });
-      ctx.clearRect(0, 0, W, H);
-      ctx.imageSmoothingEnabled = true;
-      ctx.imageSmoothingQuality = "high";
-      ctx.drawImage(
-        off,
-        vp.x0 - tx0 * TILE_SIZE,
-        vp.y0 - ty0 * TILE_SIZE,
-        vp.x1 - vp.x0,
-        vp.y1 - vp.y0,
-        0, 0, W, H
-      );
-      applyPastelGrade(ctx);
-      mapLoading.classList.add("hidden");
+      const m = await ensureVectorMap();
+      const pts = landmarks.map(lm => [lm.lat, lm.lon]);
+      baseCityBounds = computeBoundsForPoints(pts);
+      m.fitBounds(baseCityBounds, { padding: 56, maxZoom: 14.2, duration: 0 });
+      baseCityZoom = m.getZoom();
+      updateZoomUi();
+      renderScaleBar();
+      renderOverlay(false);
+      m.once("idle", () => {
+        mapLoading.classList.add("hidden");
+      });
+      // Safety fallback in case map is already idle
+      setTimeout(() => mapLoading.classList.add("hidden"), 900);
     }
 
     // =========================================================================
@@ -1658,8 +1750,8 @@
         city,
         results: results.map(r => ({
           landmark: r.landmark,
-          guessXY: r.guessXY,
-          trueXY: r.trueXY,
+          guessLL: r.guessLL,
+          trueLL: r.trueLL,
           km: r.km,
           pts: r.pts,
           grade: r.grade
@@ -1689,7 +1781,7 @@
       freeDeck: [],
       roundIdx: 0,
       phase: "loading",
-      guessXY: null,
+      guessLL: null,
       results: [],
       score: 0,
       soundOn: true,
@@ -1724,10 +1816,7 @@
     //  DOM & SVG HELPERS
     // =========================================================================
     const mapInner = document.getElementById("map-inner");
-    const mapBgStage = document.getElementById("map-bg-stage");
-    const mapStage = document.getElementById("map-stage");
-    const mapCanvas = document.getElementById("map-canvas");
-    const mapHd = document.getElementById("map-hd");
+    const mapGlEl = document.getElementById("map-gl");
     const svg = document.getElementById("city-map");
     const mapOverlay = document.getElementById("map-overlay");
     const mapCompass = document.getElementById("map-compass");
@@ -1754,222 +1843,30 @@
     const toggleSoundBtn = document.getElementById("toggle-sound");
     const soundIcon = document.getElementById("sound-icon");
     const confettiCanvas = document.getElementById("confetti-canvas");
+    const shareModalBackdrop = document.getElementById("share-modal-backdrop");
+    const sharePreviewImg = document.getElementById("share-preview-img");
+    const btnCloseShare = document.getElementById("btn-close-share");
+    const btnCopyPng = document.getElementById("btn-copy-png");
+    const btnDownloadPng = document.getElementById("btn-download-png");
+    const btnCopyText = document.getElementById("btn-copy-text");
 
     document.getElementById("brand-sub").textContent = `${CITIES.length.toLocaleString()} world cities`;
-    document.getElementById("tiny-footer").textContent = `Real Web Mercator street maps & live Wikipedia landmarks · ${CITIES.length.toLocaleString()} world cities (${DAILY_CITIES.length.toLocaleString()} over 1M).`;
+    document.getElementById("tiny-footer").textContent = `True vector street maps & live Wikipedia landmarks · ${CITIES.length.toLocaleString()} world cities (${DAILY_CITIES.length.toLocaleString()} over 1M).`;
     soundIcon.innerHTML = SOUND_SVG_ON;
 
-    // Zoom & Pan state (in mapInner CSS pixels) + Buffered Seamless HD Tile Layer
-    const HD_W = 1472, HD_H = 1104;
-    const zoomState = { scale: 1, tx: 0, ty: 0 };
-    const MIN_ZOOM = 1, MAX_ZOOM = 4.2;
-    let hdTimer = null;
-    let hdToken = 0;
-    let hdCoverage = null; // { u0, u1, v0, v1, z } of what is currently painted on #map-hd
-
-    function clearHdLayer() {
-      if (hdTimer) { clearTimeout(hdTimer); hdTimer = null; }
-      hdToken++;
-      hdCoverage = null;
-      mapHd.classList.remove("visible");
+    function updateZoomUi() {
+      if (!glMap) return;
+      const rel = Math.pow(2, glMap.getZoom() - baseCityZoom);
+      const showReset = Math.abs(rel - 1) > 0.08;
+      zoomResetBtn.classList.toggle("hidden", !showReset);
+      zoomResetBtn.textContent = `${Math.max(0.5, rel).toFixed(1).replace(/\.0$/, "")}×`;
     }
 
-    function positionHdLayer() {
-      if (!hdCoverage) return;
-      const rect = mapInner.getBoundingClientRect();
-      if (!rect.width || !rect.height) return;
-      const left = zoomState.tx + hdCoverage.u0 * rect.width * zoomState.scale;
-      const top = zoomState.ty + hdCoverage.v0 * rect.height * zoomState.scale;
-      const sx = (hdCoverage.u1 - hdCoverage.u0) * zoomState.scale;
-      const sy = (hdCoverage.v1 - hdCoverage.v0) * zoomState.scale;
-      mapHd.style.transform = `translate(${left.toFixed(1)}px, ${top.toFixed(1)}px) scale(${sx.toFixed(4)}, ${sy.toFixed(4)})`;
+    function resetZoom(animate = true) {
+      if (!glMap || !baseCityBounds) return;
+      glMap.fitBounds(baseCityBounds, { padding: 56, maxZoom: 14.2, duration: animate ? 260 : 0 });
     }
 
-    function hdNeedsRefresh() {
-      if (!projector || zoomState.scale <= 1.15) return false;
-      if (!hdCoverage) return true;
-      const baseVp = projector.vp;
-      const desiredZ = Math.min(16, baseVp.z + Math.max(1, Math.round(Math.log2(zoomState.scale))));
-      if (hdCoverage.z !== desiredZ) return true;
-      const rect = mapInner.getBoundingClientRect();
-      if (!rect.width || !rect.height) return false;
-      const u0 = (-zoomState.tx) / (rect.width * zoomState.scale);
-      const u1 = (rect.width - zoomState.tx) / (rect.width * zoomState.scale);
-      const v0 = (-zoomState.ty) / (rect.height * zoomState.scale);
-      const v1 = (rect.height - zoomState.ty) / (rect.height * zoomState.scale);
-      // Trigger seamless background refresh when within 8% of the buffered HD edge
-      const marginU = (u1 - u0) * 0.08;
-      const marginV = (v1 - v0) * 0.08;
-      return (
-        (u0 < hdCoverage.u0 + marginU && hdCoverage.u0 > 0.001) ||
-        (u1 > hdCoverage.u1 - marginU && hdCoverage.u1 < 0.999) ||
-        (v0 < hdCoverage.v0 + marginV && hdCoverage.v0 > 0.001) ||
-        (v1 > hdCoverage.v1 - marginV && hdCoverage.v1 < 0.999)
-      );
-    }
-
-    async function renderHdViewport() {
-      if (!projector || zoomState.scale <= 1.15) {
-        clearHdLayer();
-        return;
-      }
-      const rect = mapInner.getBoundingClientRect();
-      if (!rect.width || !rect.height) return;
-
-      const token = ++hdToken;
-      const baseVp = projector.vp;
-      const zoomBump = Math.max(1, Math.round(Math.log2(zoomState.scale)));
-      const hdZ = Math.min(16, baseVp.z + zoomBump);
-      const mult = Math.pow(2, hdZ - baseVp.z);
-
-      // Visible slice in normalized [0..1] map coordinates + 30% buffer on every side!
-      const visU0 = (-zoomState.tx) / (rect.width * zoomState.scale);
-      const visU1 = (rect.width - zoomState.tx) / (rect.width * zoomState.scale);
-      const visV0 = (-zoomState.ty) / (rect.height * zoomState.scale);
-      const visV1 = (rect.height - zoomState.ty) / (rect.height * zoomState.scale);
-      const padU = (visU1 - visU0) * 0.30;
-      const padV = (visV1 - visV0) * 0.30;
-
-      const u0 = Math.max(0, visU0 - padU);
-      const u1 = Math.min(1, visU1 + padU);
-      const v0 = Math.max(0, visV0 - padV);
-      const v1 = Math.min(1, visV1 + padV);
-
-      const hx0 = (baseVp.x0 + u0 * (baseVp.x1 - baseVp.x0)) * mult;
-      const hx1 = (baseVp.x0 + u1 * (baseVp.x1 - baseVp.x0)) * mult;
-      const hy0 = (baseVp.y0 + v0 * (baseVp.y1 - baseVp.y0)) * mult;
-      const hy1 = (baseVp.y0 + v1 * (baseVp.y1 - baseVp.y0)) * mult;
-
-      const tx0 = Math.floor(hx0 / TILE_SIZE);
-      const tx1 = Math.floor(hx1 / TILE_SIZE);
-      const ty0 = Math.floor(hy0 / TILE_SIZE);
-      const ty1 = Math.floor(hy1 / TILE_SIZE);
-      const n = Math.pow(2, hdZ);
-
-      const tasks = [];
-      for (let tx = tx0; tx <= tx1; tx++) {
-        for (let ty = ty0; ty <= ty1; ty++) {
-          const wrapX = ((tx % n) + n) % n;
-          if (ty < 0 || ty >= n) continue;
-          const url = `https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/${hdZ}/${ty}/${wrapX}`;
-          tasks.push(loadTileImage(url).then(img => ({ tx, ty, img })));
-        }
-      }
-
-      const tiles = await Promise.all(tasks);
-      if (token !== hdToken) return;
-
-      const offW = (tx1 - tx0 + 1) * TILE_SIZE;
-      const offH = (ty1 - ty0 + 1) * TILE_SIZE;
-      const off = document.createElement("canvas");
-      off.width = offW;
-      off.height = offH;
-      const octx = off.getContext("2d");
-      octx.fillStyle = "#EAE2D3";
-      octx.fillRect(0, 0, offW, offH);
-
-      for (const { tx, ty, img } of tiles) {
-        if (img) octx.drawImage(img, (tx - tx0) * TILE_SIZE, (ty - ty0) * TILE_SIZE, TILE_SIZE, TILE_SIZE);
-      }
-
-      const hctx = mapHd.getContext("2d", { willReadFrequently: true });
-      hctx.clearRect(0, 0, HD_W, HD_H);
-      hctx.imageSmoothingEnabled = true;
-      hctx.imageSmoothingQuality = "high";
-      hctx.drawImage(
-        off,
-        hx0 - tx0 * TILE_SIZE,
-        hy0 - ty0 * TILE_SIZE,
-        hx1 - hx0,
-        hy1 - hy0,
-        0, 0, HD_W, HD_H
-      );
-      applyPastelGrade(hctx, HD_W, HD_H);
-
-      if (token === hdToken) {
-        hdCoverage = { u0, u1, v0, v1, z: hdZ };
-        positionHdLayer();
-        mapHd.classList.add("visible");
-      }
-    }
-
-    function scheduleHdRender() {
-      if (zoomState.scale <= 1.15) {
-        clearHdLayer();
-        return;
-      }
-      // Keep existing HD tiles visible & gliding while panning!
-      positionHdLayer();
-      if (!hdNeedsRefresh()) return;
-      if (hdTimer) clearTimeout(hdTimer);
-      hdTimer = setTimeout(() => { renderHdViewport(); }, 120);
-    }
-
-    function clampZoomTransform() {
-      const rect = mapInner.getBoundingClientRect();
-      if (!rect.width || !rect.height) return;
-      const minX = rect.width * (1 - zoomState.scale);
-      const minY = rect.height * (1 - zoomState.scale);
-      zoomState.tx = Math.min(0, Math.max(minX, zoomState.tx));
-      zoomState.ty = Math.min(0, Math.max(minY, zoomState.ty));
-    }
-
-    function applyZoomTransform(rerender = true) {
-      clampZoomTransform();
-      const tf = `translate(${zoomState.tx.toFixed(1)}px, ${zoomState.ty.toFixed(1)}px) scale(${zoomState.scale.toFixed(4)})`;
-      mapBgStage.style.transform = tf;
-      // Keep #map-stage (SVG pins/flags) un-scaled at 1:1 native vector resolution!
-      mapStage.style.transform = "none";
-      const isZoomed = zoomState.scale > 1.02;
-      zoomResetBtn.classList.toggle("hidden", !isZoomed);
-      zoomResetBtn.textContent = `${zoomState.scale.toFixed(1).replace(/\.0$/, "")}×`;
-      svg.classList.toggle("panning", isZoomed);
-      scheduleHdRender();
-      if (projector) {
-        if (rerender) renderScaleBar();
-        renderOverlay(false);
-      }
-    }
-
-    function zoomAround(newScale, anchorClientX, anchorClientY) {
-      const clamped = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, newScale));
-      const rect = mapInner.getBoundingClientRect();
-      const ax = (anchorClientX !== undefined ? anchorClientX - rect.left : rect.width / 2);
-      const ay = (anchorClientY !== undefined ? anchorClientY - rect.top : rect.height / 2);
-      const mapX = (ax - zoomState.tx) / zoomState.scale;
-      const mapY = (ay - zoomState.ty) / zoomState.scale;
-      zoomState.scale = clamped;
-      zoomState.tx = ax - mapX * clamped;
-      zoomState.ty = ay - mapY * clamped;
-      if (clamped <= 1.005) {
-        zoomState.scale = 1;
-        zoomState.tx = 0;
-        zoomState.ty = 0;
-      }
-      applyZoomTransform(true);
-    }
-
-    function resetZoom(rerender = true) {
-      zoomState.scale = 1;
-      zoomState.tx = 0;
-      zoomState.ty = 0;
-      clearHdLayer();
-      applyZoomTransform(rerender);
-    }
-
-    function mapToScreen(x, y) {
-      if (zoomState.scale <= 1.001) return [x, y];
-      const rect = mapInner.getBoundingClientRect();
-      if (!rect.width || !rect.height) return [x, y];
-      const pxX = zoomState.tx + (x / W) * rect.width * zoomState.scale;
-      const pxY = zoomState.ty + (y / H) * rect.height * zoomState.scale;
-      return [
-        Math.round((pxX / rect.width) * W * 10) / 10,
-        Math.round((pxY / rect.height) * H * 10) / 10
-      ];
-    }
-
-    let projector = null;
     const SVG_NS = "http://www.w3.org/2000/svg";
     function el(tag, attrs = {}, parent = null) {
       const node = document.createElementNS(SVG_NS, tag);
@@ -1980,8 +1877,9 @@
 
     function renderScaleBar() {
       mapCompass.innerHTML = "";
-      const kmPx = projector.pxPerKm() * zoomState.scale;
-      const niceSteps = [5, 2, 1, 0.5, 0.25, 0.1];
+      if (!glMap) return;
+      const kmPx = pxPerKmNow();
+      const niceSteps = [20, 10, 5, 2, 1, 0.5, 0.25, 0.1, 0.05];
       let barKm = 1;
       for (const s of niceSteps) {
         const px = kmPx * s;
@@ -1992,7 +1890,7 @@
       const pill = el("g", { transform: `translate(${W - bgW - 14}, ${H - 50})` }, mapCompass);
       el("rect", {
         x: 0, y: 0, width: bgW, height: 36, rx: 11,
-        fill: "rgba(255, 253, 248, 0.92)", stroke: "#263B40", "stroke-width": 1.8
+        fill: "rgba(255, 253, 248, 0.94)", stroke: "#263B40", "stroke-width": 1.8
       }, pill);
       el("line", { x1: 14, y1: 24, x2: 14 + barPx, y2: 24, stroke: "#263B40", "stroke-width": 2.4, "stroke-linecap": "round" }, pill);
       el("line", { x1: 14, y1: 19, x2: 14, y2: 28, stroke: "#263B40", "stroke-width": 2 }, pill);
@@ -2006,21 +1904,26 @@
       el("polygon", { points: `${cx},${cy + 7.5} ${cx + 3.2},${cy} ${cx},${cy - 2} ${cx - 3.2},${cy}`, fill: "#B8C4C7" }, pill);
     }
 
-    function drawStickerPin(x, y, color = "#E86F51", animate = true, parent = mapOverlay) {
-      const [sx, sy] = mapToScreen(x, y);
+    function drawStickerPin(lat, lon, color = "#E86F51", animate = true, parent = mapOverlay, draggable = false) {
+      const [sx, sy] = llToSvg(lat, lon);
       const g = el("g", { transform: `translate(${sx}, ${sy})` }, parent);
-      const inner = el("g", animate ? { class: "pin-drop" } : {}, g);
+      const inner = el("g", { class: `${animate ? "pin-drop " : ""}${draggable ? "guess-pin-hit" : ""}`.trim() }, g);
       el("ellipse", { cx: 0, cy: 1, rx: 9.5, ry: 4.2, fill: "rgba(38,59,64,0.26)" }, inner);
       el("path", {
         d: "M 0 0 C -1.4 -5.5 -14 -18 -14 -29 A 14 14 0 1 1 14 -29 C 14 -18 1.4 -5.5 0 0 Z",
         fill: color, stroke: "#263B40", "stroke-width": 2.4, "stroke-linejoin": "round"
       }, inner);
       el("circle", { cx: 0, cy: -29, r: 5.4, fill: "#FFFDF8", stroke: "#263B40", "stroke-width": 2 }, inner);
+      if (draggable) {
+        // Larger invisible hit area around pin for effortless dragging
+        el("circle", { cx: 0, cy: -22, r: 22, fill: "transparent" }, inner);
+        inner.addEventListener("pointerdown", startPinDrag);
+      }
       return g;
     }
 
-    function drawTargetFlag(x, y, labelText = null, animate = true, parent = mapOverlay) {
-      const [sx, sy] = mapToScreen(x, y);
+    function drawTargetFlag(lat, lon, labelText = null, animate = true, parent = mapOverlay) {
+      const [sx, sy] = llToSvg(lat, lon);
       const g = el("g", { transform: `translate(${sx}, ${sy})` }, parent);
       const inner = el("g", animate ? { class: "flag-pop" } : {}, g);
       el("ellipse", { cx: 0, cy: 1, rx: 9.5, ry: 4.2, fill: "rgba(38,59,64,0.24)" }, inner);
@@ -2043,27 +1946,24 @@
 
     function renderOverlay(animate = true) {
       mapOverlay.innerHTML = "";
-      svg.classList.toggle("locked", state.phase !== "place" && zoomState.scale <= 1.02);
+      mapGlEl.classList.toggle("locked", state.phase !== "place");
+      if (!glMap) return;
 
       if (state.phase === "place") {
-        if (state.guessXY) {
-          drawStickerPin(state.guessXY[0], state.guessXY[1], "#E86F51", animate && !state.dragging && !gesture);
-          mapHint.textContent = zoomState.scale > 1.02
-            ? "Drag to pan · Tap to move pin · Lock it in!"
-            : "Drag pin to nudge · Scroll/pinch to zoom";
+        if (state.guessLL) {
+          drawStickerPin(state.guessLL[0], state.guessLL[1], "#E86F51", animate && !state.dragging, mapOverlay, true);
+          mapHint.textContent = "Click anywhere to move pin · Drag pin to nudge · Scroll to zoom";
         } else {
-          mapHint.textContent = zoomState.scale > 1.02
-            ? "Drag to pan · Tap to drop your pin"
-            : "Tap to drop pin · Scroll/pinch to zoom";
+          mapHint.textContent = "Click anywhere to drop your pin · Drag to pan · Scroll to zoom";
         }
       } else if (state.phase === "reveal") {
         const res = state.results[state.results.length - 1];
-        const [gx, gy] = res.guessXY;
-        const [tx, ty] = res.trueXY;
-        const [sgx, sgy] = mapToScreen(gx, gy);
-        const [stx, sty] = mapToScreen(tx, ty);
+        const [gLat, gLon] = res.guessLL;
+        const [tLat, tLon] = res.trueLL;
+        const [sgx, sgy] = llToSvg(gLat, gLon);
+        const [stx, sty] = llToSvg(tLat, tLon);
 
-        const rPx = Math.max(10, res.grade.deadOnKm * projector.pxPerKm() * zoomState.scale);
+        const rPx = Math.max(10, res.grade.deadOnKm * pxPerKmNow());
         el("circle", {
           cx: stx, cy: sty, r: rPx,
           fill: "rgba(79, 163, 122, 0.22)",
@@ -2075,7 +1975,7 @@
           stroke: "#263B40", "stroke-width": 3.2,
           "stroke-dasharray": "8 6", "stroke-linecap": "round"
         };
-        if (animate && !gesture) lineAttrs.class = "draw-line";
+        if (animate) lineAttrs.class = "draw-line";
         el("line", lineAttrs, mapOverlay);
 
         const mx = (sgx + stx) / 2, my = (sgy + sty) / 2;
@@ -2092,18 +1992,17 @@
         }, pg);
         pt.textContent = distTxt;
 
-        drawTargetFlag(tx, ty, res.landmark.name, animate && !gesture);
-        drawStickerPin(gx, gy, "#E86F51", false);
+        drawTargetFlag(tLat, tLon, res.landmark.name, animate);
+        drawStickerPin(gLat, gLon, "#E86F51", false);
         mapHint.textContent = `${res.landmark.name} — ${distTxt} away`;
       } else if (state.phase === "summary") {
         state.results.forEach((res, idx) => {
+          if (!res.guessLL || !res.trueLL) return;
           const isHover = state.hoverSummaryIdx === idx;
           const dim = state.hoverSummaryIdx !== null && !isHover;
           const g = el("g", { opacity: dim ? "0.22" : "1" }, mapOverlay);
-          const [gx, gy] = res.guessXY;
-          const [tx, ty] = res.trueXY;
-          const [sgx, sgy] = mapToScreen(gx, gy);
-          const [stx, sty] = mapToScreen(tx, ty);
+          const [sgx, sgy] = llToSvg(res.guessLL[0], res.guessLL[1]);
+          const [stx, sty] = llToSvg(res.trueLL[0], res.trueLL[1]);
 
           el("line", {
             x1: sgx, y1: sgy, x2: stx, y2: sty,
@@ -2112,7 +2011,7 @@
           }, g);
 
           el("circle", { cx: sgx, cy: sgy, r: isHover ? 7.5 : 5.5, fill: "#E86F51", stroke: "#263B40", "stroke-width": 2 }, g);
-          drawTargetFlag(tx, ty, isHover ? `${res.landmark.name} (${formatKm(res.km)})` : null, false, g);
+          drawTargetFlag(res.trueLL[0], res.trueLL[1], isHover ? `${res.landmark.name} (${formatKm(res.km)})` : null, false, g);
         });
         mapHint.textContent = "Hover or tap any landmark to inspect it";
       }
@@ -2271,7 +2170,7 @@
             `).join("")}
           </div>
           <div class="summary-actions">
-            <button type="button" class="btn-primary btn-share" id="btn-share">Share Score</button>
+            <button type="button" class="btn-primary btn-share" id="btn-share">Share PNG</button>
             ${state.mode === "daily"
               ? `<button type="button" class="btn-primary btn-next" id="btn-go-free">Play Random Cities →</button>`
               : `<button type="button" class="btn-primary btn-next" id="btn-next-random">Next Random City →</button>`
@@ -2280,16 +2179,9 @@
         `;
 
         const shareBtn = document.getElementById("btn-share");
-        shareBtn.addEventListener("click", async () => {
+        shareBtn.addEventListener("click", () => {
           playSound("click");
-          const txt = buildShareText();
-          try {
-            await navigator.clipboard.writeText(txt);
-            shareBtn.textContent = "Copied to clipboard!";
-            setTimeout(() => { shareBtn.textContent = "Share Score"; }, 1800);
-          } catch (_) {
-            shareBtn.textContent = "Copied!";
-          }
+          openShareModal();
         });
 
         const goFree = document.getElementById("btn-go-free");
@@ -2300,11 +2192,11 @@
 
         postcardPanel.querySelectorAll(".breakdown-row").forEach(row => {
           const idx = parseInt(row.dataset.idx, 10);
-          row.addEventListener("mouseenter", () => { state.hoverSummaryIdx = idx; renderOverlay(); });
-          row.addEventListener("mouseleave", () => { state.hoverSummaryIdx = null; renderOverlay(); });
+          row.addEventListener("mouseenter", () => { state.hoverSummaryIdx = idx; renderOverlay(false); });
+          row.addEventListener("mouseleave", () => { state.hoverSummaryIdx = null; renderOverlay(false); });
           row.addEventListener("click", () => {
             state.hoverSummaryIdx = state.hoverSummaryIdx === idx ? null : idx;
-            renderOverlay();
+            renderOverlay(false);
           });
         });
         return;
@@ -2344,10 +2236,10 @@
           </button>
           <div class="kbd-hint">or press Enter / Space</div>
         ` : `
-          <button type="button" class="btn-primary" id="btn-lock" ${state.guessXY ? "" : "disabled"}>
-            ${state.guessXY ? "Lock it in!" : "Drop a pin on the map"}
+          <button type="button" class="btn-primary" id="btn-lock" ${state.guessLL ? "" : "disabled"}>
+            ${state.guessLL ? "Lock it in!" : "Drop a pin on the map"}
           </button>
-          <div class="kbd-hint">${state.guessXY ? "Drag to nudge · Enter to grade" : "Click the map to place your pin"}</div>
+          <div class="kbd-hint">${state.guessLL ? "Drag pin to nudge · Enter to grade" : "Click the map to place your pin"}</div>
         `}
       `;
 
@@ -2358,6 +2250,302 @@
     }
 
     // =========================================================================
+    //  SHARE POSTCARD PNG GENERATOR
+    // =========================================================================
+    let currentShareBlob = null;
+    let currentShareUrl = null;
+
+    function roundRectPath(ctx, x, y, w, h, r) {
+      ctx.beginPath();
+      ctx.moveTo(x + r, y);
+      ctx.arcTo(x + w, y, x + w, y + h, r);
+      ctx.arcTo(x + w, y + h, x, y + h, r);
+      ctx.arcTo(x, y + h, x, y, r);
+      ctx.arcTo(x, y, x + w, y, r);
+      ctx.closePath();
+    }
+
+    function drawCanvasPin(ctx, x, y, color) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.fillStyle = "rgba(38,59,64,0.22)";
+      ctx.beginPath(); ctx.ellipse(0, 1, 7, 3, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = color;
+      ctx.strokeStyle = "#263B40";
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.arc(0, 0, 6.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    function drawCanvasFlag(ctx, x, y) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.fillStyle = "rgba(38,59,64,0.22)";
+      ctx.beginPath(); ctx.ellipse(0, 1, 7, 3, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#2A7A55";
+      ctx.strokeStyle = "#FFFDF8";
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(0, 0, 4.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.strokeStyle = "#263B40";
+      ctx.lineWidth = 2.4;
+      ctx.lineCap = "round";
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, -28); ctx.stroke();
+      ctx.fillStyle = "#4FA37A";
+      ctx.strokeStyle = "#263B40";
+      ctx.lineWidth = 2;
+      ctx.lineJoin = "round";
+      ctx.beginPath(); ctx.moveTo(0, -28); ctx.lineTo(19, -22); ctx.lineTo(0, -15); ctx.closePath();
+      ctx.fill(); ctx.stroke();
+      ctx.restore();
+    }
+
+    async function renderSharePostcardBlob() {
+      const CW = 1200, CH = 675;
+      const c = document.createElement("canvas");
+      c.width = CW; c.height = CH;
+      const ctx = c.getContext("2d");
+
+      // Warm stationery backdrop
+      ctx.fillStyle = "#EFE6D5";
+      ctx.fillRect(0, 0, CW, CH);
+
+      // Subtle corner glow
+      const g1 = ctx.createRadialGradient(140, 90, 20, 140, 90, 420);
+      g1.addColorStop(0, "rgba(246, 233, 210, 0.9)");
+      g1.addColorStop(1, "rgba(246, 233, 210, 0)");
+      ctx.fillStyle = g1; ctx.fillRect(0, 0, CW, CH);
+
+      // Outer postcard frame
+      roundRectPath(ctx, 26, 26, CW - 52, CH - 52, 26);
+      ctx.fillStyle = "#FFFDF8";
+      ctx.fill();
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = "#263B40";
+      ctx.stroke();
+
+      // Left side: crisp vector map snapshot + pins/flags
+      const mx = 52, my = 52, mw = 640, mh = 571;
+      ctx.save();
+      roundRectPath(ctx, mx, my, mw, mh, 18);
+      ctx.clip();
+      ctx.fillStyle = "#F3ECDF";
+      ctx.fillRect(mx, my, mw, mh);
+
+      if (glMap) {
+        try {
+          const glCanvas = glMap.getCanvas();
+          // Center-crop / cover fit MapLibre canvas into (mx, my, mw, mh)
+          const srcW = glCanvas.width, srcH = glCanvas.height;
+          const scale = Math.max(mw / srcW, mh / srcH);
+          const dw = srcW * scale, dh = srcH * scale;
+          const dx = mx + (mw - dw) / 2;
+          const dy = my + (mh - dh) / 2;
+          ctx.drawImage(glCanvas, dx, dy, dw, dh);
+
+          // Project pins & flags onto the exact drawn map coordinates!
+          const rect = mapInner.getBoundingClientRect();
+          const cssW = rect.width || W, cssH = rect.height || H;
+          const projPt = (lat, lon) => {
+            const p = glMap.project([lon, lat]);
+            return [dx + (p.x / cssW) * dw, dy + (p.y / cssH) * dh];
+          };
+
+          for (const res of state.results) {
+            if (!res.guessLL || !res.trueLL) continue;
+            const [gx, gy] = projPt(res.guessLL[0], res.guessLL[1]);
+            const [tx, ty] = projPt(res.trueLL[0], res.trueLL[1]);
+            ctx.save();
+            ctx.strokeStyle = "#263B40";
+            ctx.lineWidth = 3;
+            ctx.setLineDash([7, 5]);
+            ctx.lineCap = "round";
+            ctx.beginPath(); ctx.moveTo(gx, gy); ctx.lineTo(tx, ty); ctx.stroke();
+            ctx.restore();
+            drawCanvasPin(ctx, gx, gy, "#E86F51");
+            drawCanvasFlag(ctx, tx, ty);
+          }
+        } catch (_) {}
+      }
+      ctx.restore();
+
+      // Map frame border
+      roundRectPath(ctx, mx, my, mw, mh, 18);
+      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = "#263B40";
+      ctx.stroke();
+
+      // Right side: Passport header & stats
+      const rx = 720, rw = CW - rx - 52;
+      const fontDisplay = "ui-rounded, 'SF Pro Rounded', 'Nunito', system-ui, sans-serif";
+
+      // Brand stamp
+      roundRectPath(ctx, rx, 56, 36, 36, 10);
+      ctx.fillStyle = "#E86F51"; ctx.fill();
+      ctx.lineWidth = 2; ctx.strokeStyle = "#263B40"; ctx.stroke();
+      ctx.fillStyle = "#FFFDF8";
+      ctx.beginPath(); ctx.arc(rx + 18, 72, 6.5, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#F2C14E";
+      ctx.beginPath(); ctx.arc(rx + 18, 72, 2.8, 0, Math.PI * 2); ctx.fill();
+
+      ctx.fillStyle = "#263B40";
+      ctx.font = `900 22px ${fontDisplay}`;
+      ctx.fillText("LandmarkGuessr", rx + 46, 81);
+
+      // Mode pill
+      const badgeTxt = state.mode === "daily" ? `DAILY · ${state.dateKey}` : "FREE PLAY";
+      ctx.font = `800 13px ${fontDisplay}`;
+      const bw = ctx.measureText(badgeTxt).width + 24;
+      roundRectPath(ctx, rx, 108, bw, 28, 14);
+      ctx.fillStyle = state.mode === "daily" ? "#FCEAB8" : "#CBE2D3";
+      ctx.fill();
+      ctx.lineWidth = 1.8; ctx.strokeStyle = "#263B40"; ctx.stroke();
+      ctx.fillStyle = "#263B40";
+      ctx.fillText(badgeTxt, rx + 12, 127);
+
+      // City title & country
+      ctx.fillStyle = "#263B40";
+      ctx.font = `900 36px ${fontDisplay}`;
+      const cityLabel = state.city.name.length > 18 ? state.city.name.slice(0, 17) + "…" : state.city.name;
+      ctx.fillText(cityLabel, rx, 180);
+      ctx.fillStyle = "#4E676C";
+      ctx.font = `700 18px ${fontDisplay}`;
+      ctx.fillText(`${state.city.country} · Pop. ${formatPop(state.city.pop)}`, rx, 208);
+
+      // Score & Rank card
+      const maxTotal = state.queue.length * 1000;
+      const rank = getPassportRank(state.score, maxTotal);
+      roundRectPath(ctx, rx, 226, rw, 98, 16);
+      ctx.fillStyle = "#FBF6EC"; ctx.fill();
+      ctx.lineWidth = 2; ctx.strokeStyle = "rgba(38,59,64,0.45)"; ctx.stroke();
+
+      ctx.fillStyle = "#263B40";
+      ctx.font = `900 42px ${fontDisplay}`;
+      const scoreStr = state.score.toLocaleString();
+      ctx.fillText(scoreStr, rx + 18, 278);
+      const sw = ctx.measureText(scoreStr).width;
+      ctx.fillStyle = "#7F969A";
+      ctx.font = `800 20px ${fontDisplay}`;
+      ctx.fillText(`/ ${maxTotal.toLocaleString()}`, rx + 26 + sw, 276);
+
+      ctx.fillStyle = "#2A7A55";
+      ctx.font = `900 15px ${fontDisplay}`;
+      ctx.fillText(rank.toUpperCase(), rx + 18, 308);
+
+      // 5 cute rounded grade tiles
+      const tierColors = { s: "#4FA37A", a: "#6EC498", b: "#F2C14E", c: "#F09D51", d: "#E86F51" };
+      state.results.forEach((r, i) => {
+        const tx = rx + rw - 18 - (state.results.length - i) * 34;
+        roundRectPath(ctx, tx, 282, 28, 28, 7);
+        ctx.fillStyle = tierColors[r.grade.tier] || "#E86F51";
+        ctx.fill();
+        ctx.lineWidth = 1.8; ctx.strokeStyle = "#263B40"; ctx.stroke();
+      });
+
+      // Landmark breakdown list
+      let ly = 356;
+      state.results.forEach((r, i) => {
+        roundRectPath(ctx, rx, ly, rw, 40, 11);
+        ctx.fillStyle = "#FBF6EC"; ctx.fill();
+        ctx.lineWidth = 1.3; ctx.strokeStyle = "rgba(38,59,64,0.22)"; ctx.stroke();
+
+        ctx.fillStyle = "#263B40";
+        ctx.font = `800 15px ${fontDisplay}`;
+        const nm = r.landmark.name.length > 26 ? r.landmark.name.slice(0, 25) + "…" : r.landmark.name;
+        ctx.fillText(`${i + 1}. ${nm}`, rx + 12, ly + 25);
+
+        const distStr = formatKm(r.km);
+        ctx.fillStyle = "#4E676C";
+        ctx.font = `700 14px ${fontDisplay}`;
+        const dw2 = ctx.measureText(distStr).width;
+        ctx.fillText(distStr, rx + rw - 66 - dw2, ly + 25);
+
+        ctx.fillStyle = "#2A7A55";
+        ctx.font = `900 15px ${fontDisplay}`;
+        const ptsStr = `+${r.pts}`;
+        const pw2 = ctx.measureText(ptsStr).width;
+        ctx.fillText(ptsStr, rx + rw - 12 - pw2, ly + 25);
+        ly += 47;
+      });
+
+      // Footer link
+      ctx.fillStyle = "#7F969A";
+      ctx.font = `700 14px ${fontDisplay}`;
+      ctx.fillText("Play daily at epshteinmatthew.github.io/mapgame.html", rx, CH - 52);
+
+      return new Promise(resolve => c.toBlob(resolve, "image/png"));
+    }
+
+    async function copySharePngToClipboard(silent = false) {
+      if (!currentShareBlob) return false;
+      try {
+        await navigator.clipboard.write([new ClipboardItem({ "image/png": currentShareBlob })]);
+        btnCopyPng.textContent = "Copied PNG!";
+        setTimeout(() => { btnCopyPng.textContent = "Copy Image"; }, 1800);
+        return true;
+      } catch (_) {
+        if (!silent) {
+          btnCopyPng.textContent = "Try Download PNG";
+          setTimeout(() => { btnCopyPng.textContent = "Copy Image"; }, 2200);
+        }
+        return false;
+      }
+    }
+
+    async function openShareModal() {
+      // Fit all guesses + targets cleanly on screen before snapping the map!
+      if (glMap && state.results.length) {
+        const pts = [];
+        for (const r of state.results) {
+          if (r.guessLL) pts.push(r.guessLL);
+          if (r.trueLL) pts.push(r.trueLL);
+        }
+        if (pts.length) {
+          glMap.fitBounds(computeBoundsForPoints(pts), { padding: 48, maxZoom: 14.2, duration: 0 });
+          await new Promise(res => glMap.once("render", res));
+        }
+      }
+      const blob = await renderSharePostcardBlob();
+      if (!blob) return;
+      if (currentShareUrl) URL.revokeObjectURL(currentShareUrl);
+      currentShareBlob = blob;
+      currentShareUrl = URL.createObjectURL(blob);
+      sharePreviewImg.src = currentShareUrl;
+      btnCopyPng.textContent = "Copy Image";
+      shareModalBackdrop.classList.remove("hidden");
+      copySharePngToClipboard(true);
+    }
+
+    function closeShareModal() {
+      shareModalBackdrop.classList.add("hidden");
+    }
+
+    btnCloseShare.addEventListener("click", () => { playSound("click"); closeShareModal(); });
+    shareModalBackdrop.addEventListener("click", evt => {
+      if (evt.target === shareModalBackdrop) closeShareModal();
+    });
+    btnCopyPng.addEventListener("click", () => { playSound("click"); copySharePngToClipboard(); });
+    btnDownloadPng.addEventListener("click", () => {
+      if (!currentShareUrl) return;
+      playSound("click");
+      const a = document.createElement("a");
+      a.href = currentShareUrl;
+      const slug = (state.city ? state.city.name : "landmarkguessr").toLowerCase().replace(/[^a-z0-9]+/g, "-");
+      a.download = `landmarkguessr-${slug}.png`;
+      a.click();
+    });
+    btnCopyText.addEventListener("click", async () => {
+      playSound("click");
+      try {
+        await navigator.clipboard.writeText(buildShareText());
+        btnCopyText.textContent = "Copied Text!";
+        setTimeout(() => { btnCopyText.textContent = "Copy Text"; }, 1800);
+      } catch (_) {}
+    });
+
+    // =========================================================================
     //  MODE & ROUND LIFECYCLE
     // =========================================================================
     let loadToken = 0;
@@ -2366,13 +2554,9 @@
       state.city = city;
       state.queue = landmarks;
       state.roundIdx = 0;
-      state.guessXY = null;
+      state.guessLL = null;
       state.hoverSummaryIdx = null;
       state.errorMsg = null;
-
-      const vp = computeViewport(city);
-      projector = makeProjector(vp);
-      resetZoom(false);
 
       if (restoredDaily) {
         state.phase = "summary";
@@ -2384,11 +2568,9 @@
         state.results = [];
       }
 
-      renderScaleBar();
       renderHeaderAndStats();
       renderPostcard();
-      renderOverlay();
-      renderLiveMap(city, vp);
+      showCityOnVectorMap(city, landmarks);
     }
 
     function showLoadingCity(city) {
@@ -2396,7 +2578,7 @@
       state.queue = [];
       state.results = [];
       state.score = 0;
-      state.guessXY = null;
+      state.guessLL = null;
       state.phase = "loading";
       mapOverlay.innerHTML = "";
       mapLoadingText.textContent = city ? `Scouting ${city.name}…` : "Scouting city…";
@@ -2412,7 +2594,7 @@
 
       const store = loadStore();
       const saved = store.daily && store.daily[state.dateKey] ? store.daily[state.dateKey] : null;
-      if (saved && saved.city && saved.results && saved.results.length) {
+      if (saved && saved.city && saved.results && saved.results.length && saved.results[0].guessLL) {
         loadCityRound(saved.city, saved.results.map(r => r.landmark), saved);
         return;
       }
@@ -2427,7 +2609,7 @@
           const picked = selectRendezvousLandmarks(cands, state.dateKey, baseCity.id, ROUND_SIZE);
           if (picked.length >= ROUND_SIZE) {
             const fitted = fitCityViewport(baseCity, picked);
-            loadCityRound(fitted, picked, saved);
+            loadCityRound(fitted, picked, null);
             return;
           }
         }
@@ -2475,38 +2657,45 @@
     }
 
     function lockInGuess() {
-      if (state.phase !== "place" || !state.guessXY) return;
+      if (state.phase !== "place" || !state.guessLL) return;
       const lm = state.queue[state.roundIdx];
-      const [gx, gy] = state.guessXY;
-      const [gLat, gLon] = projector.toLL(gx, gy);
-      const trueXY = projector.toXY(lm.lat, lm.lon);
+      const [gLat, gLon] = state.guessLL;
+      const trueLL = [lm.lat, lm.lon];
       const km = haversineKm(gLat, gLon, lm.lat, lm.lon);
       const grade = gradeDistance(km, state.city);
 
       state.score += grade.pts;
-      state.results.push({ landmark: lm, guessXY: [gx, gy], trueXY, km, pts: grade.pts, grade });
+      state.results.push({ landmark: lm, guessLL: [gLat, gLon], trueLL, km, pts: grade.pts, grade });
       state.phase = "reveal";
-      resetZoom(false);
+
+      if (glMap) {
+        glMap.fitBounds(computeBoundsForPoints([[gLat, gLon], trueLL]), {
+          padding: 74, maxZoom: 14.5, duration: 320
+        });
+      }
 
       if (grade.tier === "s") playSound("stamp-s");
       else if (grade.keepStreak) playSound("stamp-good");
       else playSound("stamp-meh");
 
-      if (grade.confetti > 0) burstConfetti(trueXY[0] / W, trueXY[1] / H, grade.confetti);
+      if (grade.confetti > 0) {
+        const [tx, ty] = llToSvg(lm.lat, lm.lon);
+        burstConfetti(Math.max(0.15, Math.min(0.85, tx / W)), Math.max(0.15, Math.min(0.85, ty / H)), grade.confetti);
+      }
 
       renderScaleBar();
       renderHeaderAndStats();
       renderPostcard();
-      renderOverlay();
+      renderOverlay(true);
     }
 
     function advanceRound() {
       if (state.phase !== "reveal") return;
-      resetZoom(false);
       if (state.roundIdx + 1 < state.queue.length) {
         state.roundIdx++;
         state.phase = "place";
-        state.guessXY = null;
+        state.guessLL = null;
+        resetZoom(true);
         playSound("click");
       } else {
         state.phase = "summary";
@@ -2515,18 +2704,46 @@
         } else {
           recordFreePlayRound(state.city.id, state.score);
         }
+        if (glMap && state.results.length) {
+          const pts = [];
+          for (const r of state.results) { pts.push(r.guessLL, r.trueLL); }
+          glMap.fitBounds(computeBoundsForPoints(pts), { padding: 56, maxZoom: 14.2, duration: 320 });
+        }
         playSound("finish");
         burstConfetti(0.5, 0.35, 42);
       }
       renderScaleBar();
       renderHeaderAndStats();
       renderPostcard();
-      renderOverlay();
+      renderOverlay(true);
     }
 
     // =========================================================================
-    //  EVENTS (ZOOM, PAN, PINCH, PIN DROP & KEYBOARD)
+    //  EVENTS (PIN DRAG, ZOOM BUTTONS, MODE SWITCHES & KEYBOARD)
     // =========================================================================
+    function startPinDrag(evt) {
+      if (state.phase !== "place" || !glMap) return;
+      evt.preventDefault();
+      evt.stopPropagation();
+      state.dragging = true;
+      glMap.dragPan.disable();
+
+      const onMove = e => {
+        state.guessLL = clientToLL(e.clientX, e.clientY);
+        renderOverlay(false);
+      };
+      const onUp = () => {
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onUp);
+        window.removeEventListener("pointercancel", onUp);
+        glMap.dragPan.enable();
+        setTimeout(() => { state.dragging = false; }, 30);
+      };
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
+      window.addEventListener("pointercancel", onUp);
+    }
+
     modeDailyBtn.addEventListener("click", () => {
       if (state.mode === "daily") return;
       playSound("click");
@@ -2552,13 +2769,15 @@
     });
 
     zoomInBtn.addEventListener("click", () => {
+      if (!glMap) return;
       playSound("click");
-      zoomAround(zoomState.scale * 1.45);
+      glMap.zoomIn({ duration: 220 });
     });
 
     zoomOutBtn.addEventListener("click", () => {
+      if (!glMap) return;
       playSound("click");
-      zoomAround(zoomState.scale / 1.45);
+      glMap.zoomOut({ duration: 220 });
     });
 
     zoomResetBtn.addEventListener("click", () => {
@@ -2566,145 +2785,17 @@
       resetZoom(true);
     });
 
-    mapInner.addEventListener("wheel", evt => {
-      evt.preventDefault();
-      const factor = evt.deltaY < 0 ? 1.18 : 1 / 1.18;
-      zoomAround(zoomState.scale * factor, evt.clientX, evt.clientY);
-    }, { passive: false });
-
-    function getSvgPoint(clientX, clientY) {
-      const rect = mapInner.getBoundingClientRect();
-      const mapU = (clientX - rect.left - zoomState.tx) / (rect.width * zoomState.scale);
-      const mapV = (clientY - rect.top - zoomState.ty) / (rect.height * zoomState.scale);
-      return [
-        Math.max(10, Math.min(W - 10, Math.round(mapU * W * 10) / 10)),
-        Math.max(10, Math.min(H - 10, Math.round(mapV * H * 10) / 10))
-      ];
-    }
-
-    // Multi-pointer tracking for pinch-zoom, drag-pan (when zoomed), and pin-drop/nudge
-    const activePtrs = new Map();
-    let gesture = null;
-
-    function ptrDist(a, b) {
-      return Math.hypot(a.x - b.x, a.y - b.y);
-    }
-
-    svg.addEventListener("pointerdown", evt => {
-      evt.preventDefault();
-      svg.setPointerCapture(evt.pointerId);
-      activePtrs.set(evt.pointerId, { x: evt.clientX, y: evt.clientY });
-
-      if (activePtrs.size === 2) {
-        const [p1, p2] = Array.from(activePtrs.values());
-        gesture = {
-          kind: "pinch",
-          startDist: Math.max(10, ptrDist(p1, p2)),
-          startScale: zoomState.scale,
-          startTx: zoomState.tx,
-          startTy: zoomState.ty,
-          midX: (p1.x + p2.x) / 2,
-          midY: (p1.y + p2.y) / 2
-        };
-        state.dragging = false;
-        svg.classList.remove("dragging");
-        return;
-      }
-
-      if (activePtrs.size === 1) {
-        if (zoomState.scale > 1.02) {
-          // Zoomed in: drag pans, quick tap drops/moves pin
-          gesture = {
-            kind: "pan",
-            startX: evt.clientX,
-            startY: evt.clientY,
-            startTx: zoomState.tx,
-            startTy: zoomState.ty,
-            moved: false
-          };
-          svg.classList.add("dragging");
-        } else if (state.phase === "place") {
-          // At 1x: immediate pin drop & drag-to-nudge
-          gesture = { kind: "pin" };
-          state.dragging = true;
-          svg.classList.add("dragging");
-          const firstDrop = !state.guessXY;
-          state.guessXY = getSvgPoint(evt.clientX, evt.clientY);
-          playSound("pop");
-          renderOverlay();
-          if (firstDrop) renderPostcard();
-        }
-      }
-    });
-
-    svg.addEventListener("pointermove", evt => {
-      if (!activePtrs.has(evt.pointerId)) return;
-      evt.preventDefault();
-      activePtrs.set(evt.pointerId, { x: evt.clientX, y: evt.clientY });
-
-      if (gesture && gesture.kind === "pinch" && activePtrs.size === 2) {
-        const [p1, p2] = Array.from(activePtrs.values());
-        const dist = Math.max(10, ptrDist(p1, p2));
-        const curMidX = (p1.x + p2.x) / 2;
-        const curMidY = (p1.y + p2.y) / 2;
-        const rect = mapInner.getBoundingClientRect();
-        const newScale = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, gesture.startScale * (dist / gesture.startDist)));
-        const ax0 = gesture.midX - rect.left;
-        const ay0 = gesture.midY - rect.top;
-        const mapX = (ax0 - gesture.startTx) / gesture.startScale;
-        const mapY = (ay0 - gesture.startTy) / gesture.startScale;
-        zoomState.scale = newScale;
-        zoomState.tx = (curMidX - rect.left) - mapX * newScale;
-        zoomState.ty = (curMidY - rect.top) - mapY * newScale;
-        applyZoomTransform(true);
-        return;
-      }
-
-      if (gesture && gesture.kind === "pan" && activePtrs.size === 1) {
-        const dx = evt.clientX - gesture.startX;
-        const dy = evt.clientY - gesture.startY;
-        if (Math.hypot(dx, dy) > 6) gesture.moved = true;
-        if (gesture.moved) {
-          zoomState.tx = gesture.startTx + dx;
-          zoomState.ty = gesture.startTy + dy;
-          applyZoomTransform(false);
-        }
-        return;
-      }
-
-      if (gesture && gesture.kind === "pin" && state.dragging && state.phase === "place") {
-        state.guessXY = getSvgPoint(evt.clientX, evt.clientY);
-        renderOverlay();
-      }
-    });
-
-    function endPointer(evt) {
-      if (gesture && gesture.kind === "pan" && !gesture.moved && state.phase === "place") {
-        // Quick tap while zoomed in -> drop/move pin at exact zoomed coordinates!
-        const firstDrop = !state.guessXY;
-        state.guessXY = getSvgPoint(evt.clientX, evt.clientY);
-        playSound("pop");
-        renderOverlay();
-        if (firstDrop) renderPostcard();
-      }
-      activePtrs.delete(evt.pointerId);
-      if (activePtrs.size === 0) {
-        gesture = null;
-        state.dragging = false;
-        svg.classList.remove("dragging");
-      }
-      try { svg.releasePointerCapture(evt.pointerId); } catch (_) {}
-    }
-    svg.addEventListener("pointerup", endPointer);
-    svg.addEventListener("pointercancel", endPointer);
-
     window.addEventListener("keydown", evt => {
+      if (evt.key === "Escape" && !shareModalBackdrop.classList.contains("hidden")) {
+        closeShareModal();
+        return;
+      }
       if (evt.target && ["INPUT", "TEXTAREA", "BUTTON"].includes(evt.target.tagName)) return;
-      if (evt.key === "+" || evt.key === "=") { evt.preventDefault(); zoomAround(zoomState.scale * 1.35); return; }
-      if (evt.key === "-" || evt.key === "_") { evt.preventDefault(); zoomAround(zoomState.scale / 1.35); return; }
+      if (evt.key === "+" || evt.key === "=") { evt.preventDefault(); if (glMap) glMap.zoomIn({ duration: 200 }); return; }
+      if (evt.key === "-" || evt.key === "_") { evt.preventDefault(); if (glMap) glMap.zoomOut({ duration: 200 }); return; }
       if (evt.key === "0") { evt.preventDefault(); resetZoom(true); return; }
       if (evt.key === "Enter" || evt.key === " ") {
-        if (state.phase === "place" && state.guessXY) { evt.preventDefault(); lockInGuess(); }
+        if (state.phase === "place" && state.guessLL) { evt.preventDefault(); lockInGuess(); }
         else if (state.phase === "reveal") { evt.preventDefault(); advanceRound(); }
       }
     });
@@ -2765,7 +2856,11 @@
     if (params.get("mode") === "free") startFreePlayRound();
     else startDailyMode();
     const qZoom = parseFloat(params.get("zoom"));
-    if (qZoom > 1) setTimeout(() => zoomAround(qZoom), 400);
+    if (qZoom > 1) {
+      setTimeout(() => {
+        if (glMap) glMap.zoomTo(baseCityZoom + Math.log2(qZoom), { duration: 0 });
+      }, 2200);
+    }
   })();
   </script>
 </body>
