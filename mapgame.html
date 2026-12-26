@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Pin &amp; Post — Daily &amp; World City Landmark Game</title>
+  <title>LandmarkGuessr — Daily &amp; World City Landmark Game</title>
   <style>
     :root {
       --paper: #FBF6EC;
@@ -837,7 +837,7 @@
           </svg>
         </div>
         <div>
-          <h1>Pin &amp; Post</h1>
+          <h1>LandmarkGuessr</h1>
           <div class="brand-sub" id="brand-sub">world cities (1M+)</div>
         </div>
       </div>
@@ -1630,8 +1630,8 @@
       const maxTotal = state.queue.length * 1000;
       const emojis = state.results.map(r => r.grade.emoji).join("");
       const head = state.mode === "daily"
-        ? `Pin & Post · Daily (${state.dateKey})`
-        : `Pin & Post · Free Play`;
+        ? `LandmarkGuessr · Daily (${state.dateKey})`
+        : `LandmarkGuessr · Free Play`;
       return `${head}\n${state.city.name}, ${state.city.country} (Pop. ${formatPop(state.city.pop)})\n${state.score.toLocaleString()} / ${maxTotal.toLocaleString()} · ${emojis}\nhttps://epshteinmatthew.github.io/mapgame.html`;
     }
 
