@@ -1437,39 +1437,43 @@
       for (const l of layers) {
         const id = l.id || "";
         const paint = l.paint || (l.paint = {});
-        if (id === "background") {
-          paint["background-color"] = "#F3ECDF";
-        } else if (id === "water" || id === "water-intermittent") {
-          paint["fill-color"] = "#A2CEE3";
-        } else if (id.startsWith("waterway")) {
-          paint["line-color"] = "#9CC9DF";
-        } else if (id === "park" || id === "landcover-grass" || id === "landcover-grass-park") {
-          paint["fill-color"] = "#C5E3C5";
-          paint["fill-opacity"] = 0.85;
-        } else if (id === "landcover-wood") {
-          paint["fill-color"] = "#B5DAB8";
-          paint["fill-opacity"] = 0.72;
-        } else if (id === "landuse-cemetery") {
-          paint["fill-color"] = "#D6E4CE";
-        } else if (id === "landuse-hospital" || id === "landuse-school") {
-          paint["fill-color"] = "#EAE0CE";
-        } else if (id === "landuse-commercial" || id === "landuse-industrial") {
-          paint["fill-color"] = "rgba(229, 217, 196, 0.45)";
-        } else if (id === "building" || id === "building-top") {
-          paint["fill-color"] = "#E5DAC7";
-          paint["fill-outline-color"] = "#D4C6B0";
-        } else if (id.includes("motorway") && !id.includes("casing")) {
-          paint["line-color"] = "#F7D994";
-        } else if ((id.includes("trunk") || id.includes("primary")) && !id.includes("casing")) {
-          paint["line-color"] = "#FCE6B4";
-        } else if ((id.includes("secondary") || id.includes("tertiary")) && !id.includes("casing")) {
-          paint["line-color"] = "#FFF9EC";
-        } else if (id.includes("minor") && !id.includes("casing")) {
-          paint["line-color"] = "#FFFDF8";
-        } else if (id.includes("casing")) {
-          paint["line-color"] = id.includes("motorway") || id.includes("trunk") || id.includes("primary")
-            ? "#D7B484"
-            : "#D5CBB8";
+        switch (id) {
+          case "background":
+            paint["background-color"] = "#F3ECDF"; break;
+          case "water":
+          case "water-intermittent":
+            paint["fill-color"] = "#A2CEE3"; break;
+          case "park":
+          case "landcover-grass":
+          case "landcover-grass-park":
+            paint["fill-color"] = "#C5E3C5"; paint["fill-opacity"] = 0.85; break;
+          case "landcover-wood":
+            paint["fill-color"] = "#B5DAB8"; paint["fill-opacity"] = 0.72; break;
+          case "landuse-cemetery":
+            paint["fill-color"] = "#D6E4CE"; break;
+          case "landuse-hospital":
+          case "landuse-school":
+            paint["fill-color"] = "#EAE0CE"; break;
+          case "landuse-commercial":
+          case "landuse-industrial":
+            paint["fill-color"] = "rgba(229, 217, 196, 0.45)"; break;
+          case "building":
+          case "building-top":
+            paint["fill-color"] = "#E5DAC7"; paint["fill-outline-color"] = "#D4C6B0"; break;
+          default:
+            if (id.startsWith("waterway")) {
+              paint["line-color"] = "#9CC9DF";
+            } else if (id.includes("casing")) {
+              paint["line-color"] = /motorway|trunk|primary/.test(id) ? "#D7B484" : "#D5CBB8";
+            } else if (id.includes("motorway")) {
+              paint["line-color"] = "#F7D994";
+            } else if (/trunk|primary/.test(id)) {
+              paint["line-color"] = "#FCE6B4";
+            } else if (/secondary|tertiary/.test(id)) {
+              paint["line-color"] = "#FFF9EC";
+            } else if (id.includes("minor")) {
+              paint["line-color"] = "#FFFDF8";
+            }
         }
       }
       style.layers = layers;
