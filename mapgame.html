@@ -2494,10 +2494,22 @@
         ctx.fillStyle = "#FBF6EC"; ctx.fill();
         ctx.lineWidth = 1.3; ctx.strokeStyle = "rgba(38,59,64,0.22)"; ctx.stroke();
 
-        ctx.fillStyle = "#263B40";
-        ctx.font = `800 15px ${fontDisplay}`;
-        const nm = r.landmark.name.length > 26 ? r.landmark.name.slice(0, 25) + "…" : r.landmark.name;
-        ctx.fillText(`${i + 1}. ${nm}`, rx + 12, ly + 25);
+        if (isDaily) {
+          ctx.fillStyle = "#263B40";
+          ctx.font = `800 15px ${fontDisplay}`;
+          ctx.fillText(`Pin #${i + 1}`, rx + 12, ly + 25);
+          // Cute stationery redacted tape bar so Daily landmarks aren't spoiled
+          const barWidths = [126, 98, 138, 108, 118];
+          const barW = barWidths[i % barWidths.length];
+          roundRectPath(ctx, rx + 68, ly + 13, barW, 14, 7);
+          ctx.fillStyle = "#E6DEC9";
+          ctx.fill();
+        } else {
+          ctx.fillStyle = "#263B40";
+          ctx.font = `800 15px ${fontDisplay}`;
+          const nm = r.landmark.name.length > 26 ? r.landmark.name.slice(0, 25) + "…" : r.landmark.name;
+          ctx.fillText(`${i + 1}. ${nm}`, rx + 12, ly + 25);
+        }
 
         const distStr = formatKm(r.km);
         ctx.fillStyle = "#4E676C";
