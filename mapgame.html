@@ -144,6 +144,7 @@
     }
 
     .mode-btn {
+      position: relative;
       appearance: none;
       border: none;
       background: transparent;
@@ -151,13 +152,25 @@
       font-family: var(--font-display);
       font-weight: 800;
       font-size: 12.5px;
-      padding: 5px 12px;
+      padding: 5px 11px;
       border-radius: 999px;
       cursor: pointer;
       display: inline-flex;
       align-items: center;
       white-space: nowrap;
       transition: background 0.14s ease, color 0.14s ease;
+    }
+
+    .mode-btn:not(.active) + .mode-btn:not(.active)::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 1.5px;
+      height: 12px;
+      border-radius: 1px;
+      background: rgba(38, 59, 64, 0.22);
     }
 
     .mode-btn.active {
