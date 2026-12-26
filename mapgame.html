@@ -342,6 +342,8 @@
       display: block;
       z-index: 1;
       pointer-events: none;
+      transform-origin: 0 0;
+      will-change: transform;
       opacity: 0;
       transition: opacity 0.14s ease;
     }
@@ -980,7 +982,7 @@
           <div class="map-bg-stage" id="map-bg-stage">
             <canvas id="map-canvas" width="920" height="690"></canvas>
           </div>
-          <canvas id="map-hd" width="920" height="690"></canvas>
+          <canvas id="map-hd" width="1472" height="1104"></canvas>
           <div class="map-stage" id="map-stage">
             <svg id="city-map" viewBox="0 0 920 690" role="img" aria-label="City street map">
               <g id="map-overlay"></g>
@@ -1190,9 +1192,9 @@
       });
     }
 
-    function applyPastelGrade(ctx) {
+    function applyPastelGrade(ctx, cw = W, ch = H) {
       try {
-        const imgData = ctx.getImageData(0, 0, W, H);
+        const imgData = ctx.getImageData(0, 0, cw, ch);
         const d = imgData.data;
         for (let i = 0; i < d.length; i += 4) {
           const r = d[i], g = d[i + 1], b = d[i + 2];
@@ -1557,21 +1559,58 @@
     document.getElementById("tiny-footer").textContent = `Real Web Mercator street maps & Haversine distance grading · ${CITIES.length} world cities (${DAILY_CITIES.length} over 1M + US/Canada 200k+).`;
     soundIcon.innerHTML = SOUND_SVG_ON;
 
-    // Zoom & Pan state (in mapInner CSS pixels) + Dynamic HD Tile Layer
+    // Zoom & Pan state (in mapInner CSS pixels) + Buffered Seamless HD Tile Layer
+    const HD_W = 1472, HD_H = 1104;
     const zoomState = { scale: 1, tx: 0, ty: 0 };
     const MIN_ZOOM = 1, MAX_ZOOM = 4.2;
     let hdTimer = null;
     let hdToken = 0;
+    let hdCoverage = null; // { u0, u1, v0, v1, z } of what is currently painted on #map-hd
 
     function clearHdLayer() {
       if (hdTimer) { clearTimeout(hdTimer); hdTimer = null; }
       hdToken++;
+      hdCoverage = null;
       mapHd.classList.remove("visible");
+    }
+
+    function positionHdLayer() {
+      if (!hdCoverage) return;
+      const rect = mapInner.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      const left = zoomState.tx + hdCoverage.u0 * rect.width * zoomState.scale;
+      const top = zoomState.ty + hdCoverage.v0 * rect.height * zoomState.scale;
+      const sx = (hdCoverage.u1 - hdCoverage.u0) * zoomState.scale;
+      const sy = (hdCoverage.v1 - hdCoverage.v0) * zoomState.scale;
+      mapHd.style.transform = `translate(${left.toFixed(1)}px, ${top.toFixed(1)}px) scale(${sx.toFixed(4)}, ${sy.toFixed(4)})`;
+    }
+
+    function hdNeedsRefresh() {
+      if (!projector || zoomState.scale <= 1.15) return false;
+      if (!hdCoverage) return true;
+      const baseVp = projector.vp;
+      const desiredZ = Math.min(16, baseVp.z + Math.max(1, Math.round(Math.log2(zoomState.scale))));
+      if (hdCoverage.z !== desiredZ) return true;
+      const rect = mapInner.getBoundingClientRect();
+      if (!rect.width || !rect.height) return false;
+      const u0 = (-zoomState.tx) / (rect.width * zoomState.scale);
+      const u1 = (rect.width - zoomState.tx) / (rect.width * zoomState.scale);
+      const v0 = (-zoomState.ty) / (rect.height * zoomState.scale);
+      const v1 = (rect.height - zoomState.ty) / (rect.height * zoomState.scale);
+      // Trigger seamless background refresh when within 8% of the buffered HD edge
+      const marginU = (u1 - u0) * 0.08;
+      const marginV = (v1 - v0) * 0.08;
+      return (
+        (u0 < hdCoverage.u0 + marginU && hdCoverage.u0 > 0.001) ||
+        (u1 > hdCoverage.u1 - marginU && hdCoverage.u1 < 0.999) ||
+        (v0 < hdCoverage.v0 + marginV && hdCoverage.v0 > 0.001) ||
+        (v1 > hdCoverage.v1 - marginV && hdCoverage.v1 < 0.999)
+      );
     }
 
     async function renderHdViewport() {
       if (!projector || zoomState.scale <= 1.15) {
-        mapHd.classList.remove("visible");
+        clearHdLayer();
         return;
       }
       const rect = mapInner.getBoundingClientRect();
@@ -1583,11 +1622,18 @@
       const hdZ = Math.min(16, baseVp.z + zoomBump);
       const mult = Math.pow(2, hdZ - baseVp.z);
 
-      // Visible slice in normalized [0..1] map coordinates
-      const u0 = (-zoomState.tx) / (rect.width * zoomState.scale);
-      const u1 = (rect.width - zoomState.tx) / (rect.width * zoomState.scale);
-      const v0 = (-zoomState.ty) / (rect.height * zoomState.scale);
-      const v1 = (rect.height - zoomState.ty) / (rect.height * zoomState.scale);
+      // Visible slice in normalized [0..1] map coordinates + 30% buffer on every side!
+      const visU0 = (-zoomState.tx) / (rect.width * zoomState.scale);
+      const visU1 = (rect.width - zoomState.tx) / (rect.width * zoomState.scale);
+      const visV0 = (-zoomState.ty) / (rect.height * zoomState.scale);
+      const visV1 = (rect.height - zoomState.ty) / (rect.height * zoomState.scale);
+      const padU = (visU1 - visU0) * 0.30;
+      const padV = (visV1 - visV0) * 0.30;
+
+      const u0 = Math.max(0, visU0 - padU);
+      const u1 = Math.min(1, visU1 + padU);
+      const v0 = Math.max(0, visV0 - padV);
+      const v1 = Math.min(1, visV1 + padV);
 
       const hx0 = (baseVp.x0 + u0 * (baseVp.x1 - baseVp.x0)) * mult;
       const hx1 = (baseVp.x0 + u1 * (baseVp.x1 - baseVp.x0)) * mult;
@@ -1627,7 +1673,7 @@
       }
 
       const hctx = mapHd.getContext("2d", { willReadFrequently: true });
-      hctx.clearRect(0, 0, W, H);
+      hctx.clearRect(0, 0, HD_W, HD_H);
       hctx.imageSmoothingEnabled = true;
       hctx.imageSmoothingQuality = "high";
       hctx.drawImage(
@@ -1636,17 +1682,27 @@
         hy0 - ty0 * TILE_SIZE,
         hx1 - hx0,
         hy1 - hy0,
-        0, 0, W, H
+        0, 0, HD_W, HD_H
       );
-      applyPastelGrade(hctx);
-      if (token === hdToken) mapHd.classList.add("visible");
+      applyPastelGrade(hctx, HD_W, HD_H);
+
+      if (token === hdToken) {
+        hdCoverage = { u0, u1, v0, v1, z: hdZ };
+        positionHdLayer();
+        mapHd.classList.add("visible");
+      }
     }
 
     function scheduleHdRender() {
-      clearHdLayer();
-      if (zoomState.scale > 1.15) {
-        hdTimer = setTimeout(() => { renderHdViewport(); }, 150);
+      if (zoomState.scale <= 1.15) {
+        clearHdLayer();
+        return;
       }
+      // Keep existing HD tiles visible & gliding while panning!
+      positionHdLayer();
+      if (!hdNeedsRefresh()) return;
+      if (hdTimer) clearTimeout(hdTimer);
+      hdTimer = setTimeout(() => { renderHdViewport(); }, 120);
     }
 
     function clampZoomTransform() {
