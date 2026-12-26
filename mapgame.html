@@ -1686,7 +1686,30 @@
 
     const LANDMARK_CACHE = new Map();
 
-    async function queryWikiNearcoord(city, radiusKm, strictDesc = true) {
+    function getCitySearchRadii(city) {
+      const pop = city.pop || 0;
+      if (pop >= 2000000) return { primary: WIKI_CONFIG.primaryRadiusKm, fallback: 20 };
+      if (pop >= 500000) return { primary: 10, fallback: 14 };
+      if (pop >= 200000) return { primary: 7, fallback: 10 };
+      return { primary: 5, fallback: 7 };
+    }
+
+    function getNearbyRivalCities(city, maxDistKm = 35) {
+      const out = [];
+      for (const other of CITIES) {
+        if (other.id === city.id || other.country !== city.country) continue;
+        if (haversineKm(city.lat, city.lon, other.lat, other.lon) <= maxDistKm) {
+          out.push(other);
+        }
+      }
+      return out;
+    }
+
+    function escapeRegex(s) {
+      return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    }
+
+    async function queryWikiNearcoord(city, radiusKm, strictDesc = true, rivalCities = null) {
       const kw = "(museum OR cathedral OR palace OR castle OR park OR tower OR bridge OR stadium OR square OR monument OR temple OR mosque OR theatre OR opera OR market OR library OR lighthouse OR observatory OR zoo OR beach OR memorial OR skyscraper OR station)";
       const q = `nearcoord:${radiusKm}km,${city.lat},${city.lon} ${kw}`;
       const params = new URLSearchParams({
@@ -1706,6 +1729,13 @@
       const rawPages = data && data.query && data.query.pages ? Object.values(data.query.pages) : [];
       rawPages.sort((a, b) => (a.index || 999) - (b.index || 999));
 
+      const rivals = rivalCities || getNearbyRivalCities(city, radiusKm + 20);
+      const selfNameRe = new RegExp(`\\b${escapeRegex(city.name)}\\b`, "i");
+      const rivalMatchers = rivals.map(r => ({
+        city: r,
+        re: new RegExp(`\\b${escapeRegex(r.name)}\\b`, "i")
+      }));
+
       const out = [];
       const seenIds = new Set();
       for (const p of rawPages) {
@@ -1721,7 +1751,24 @@
         const lat = Math.round(Number(coords[0].lat) * 100000) / 100000;
         const lon = Math.round(Number(coords[0].lon) * 100000) / 100000;
         if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
-        if (haversineKm(city.lat, city.lon, lat, lon) > radiusKm + WIKI_CONFIG.radiusToleranceKm) continue;
+        const distSelf = haversineKm(city.lat, city.lon, lat, lon);
+        if (distSelf > radiusKm + WIKI_CONFIG.radiusToleranceKm) continue;
+
+        // Reject landmarks that clearly belong to a neighboring city (closer to it, or named in its description)
+        const mentionsSelf = selfNameRe.test(desc) || selfNameRe.test(title);
+        let belongsToRival = false;
+        for (const rm of rivalMatchers) {
+          const distRival = haversineKm(rm.city.lat, rm.city.lon, lat, lon);
+          if (!mentionsSelf && rm.re.test(desc)) {
+            belongsToRival = true;
+            break;
+          }
+          if (!mentionsSelf && distRival < distSelf * 0.85) {
+            belongsToRival = true;
+            break;
+          }
+        }
+        if (belongsToRival) continue;
 
         seenIds.add(p.pageid);
         let clue = desc.charAt(0).toUpperCase() + desc.slice(1);
@@ -1741,9 +1788,11 @@
 
     async function fetchCityLandmarksLive(city) {
       if (LANDMARK_CACHE.has(city.id)) return LANDMARK_CACHE.get(city.id);
-      let cands = await queryWikiNearcoord(city, WIKI_CONFIG.primaryRadiusKm, true);
+      const radii = getCitySearchRadii(city);
+      const rivals = getNearbyRivalCities(city, radii.fallback + 20);
+      let cands = await queryWikiNearcoord(city, radii.primary, true, rivals);
       if (cands.length < ROUND_SIZE) {
-        const wider = await queryWikiNearcoord(city, WIKI_CONFIG.fallbackRadiusKm, true);
+        const wider = await queryWikiNearcoord(city, radii.fallback, true, rivals);
         const seen = new Set(cands.map(x => x.pageid));
         for (const lm of wider) {
           if (!seen.has(lm.pageid)) { cands.push(lm); seen.add(lm.pageid); }
