@@ -309,11 +309,21 @@
       touch-action: none;
     }
 
+    .map-bg-stage,
     .map-stage {
       position: absolute;
       inset: 0;
       transform-origin: 0 0;
       will-change: transform;
+    }
+
+    .map-bg-stage {
+      z-index: 0;
+      pointer-events: none;
+    }
+
+    .map-stage {
+      z-index: 2;
     }
 
     canvas#map-canvas {
@@ -322,6 +332,22 @@
       width: 100%;
       height: 100%;
       display: block;
+    }
+
+    canvas#map-hd {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      z-index: 1;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.14s ease;
+    }
+
+    canvas#map-hd.visible {
+      opacity: 1;
     }
 
     svg#city-map {
@@ -333,7 +359,6 @@
       cursor: crosshair;
       user-select: none;
       -webkit-user-select: none;
-      z-index: 2;
     }
 
     svg#city-map.panning { cursor: grab; }
@@ -952,8 +977,11 @@
     <main class="game-grid">
       <section class="map-frame" aria-label="Interactive city map">
         <div class="map-inner" id="map-inner">
-          <div class="map-stage" id="map-stage">
+          <div class="map-bg-stage" id="map-bg-stage">
             <canvas id="map-canvas" width="920" height="690"></canvas>
+          </div>
+          <canvas id="map-hd" width="920" height="690"></canvas>
+          <div class="map-stage" id="map-stage">
             <svg id="city-map" viewBox="0 0 920 690" role="img" aria-label="City street map">
               <g id="map-overlay"></g>
             </svg>
@@ -1146,11 +1174,17 @@
       return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
     }
 
+    const TILE_CACHE = new Map();
     function loadTileImage(url) {
+      if (TILE_CACHE.has(url)) return Promise.resolve(TILE_CACHE.get(url));
       return new Promise(resolve => {
         const img = new Image();
         img.crossOrigin = "anonymous";
-        img.onload = () => resolve(img);
+        img.onload = () => {
+          if (TILE_CACHE.size > 350) TILE_CACHE.clear();
+          TILE_CACHE.set(url, img);
+          resolve(img);
+        };
         img.onerror = () => resolve(null);
         img.src = url;
       });
@@ -1488,8 +1522,10 @@
     //  DOM & SVG HELPERS
     // =========================================================================
     const mapInner = document.getElementById("map-inner");
+    const mapBgStage = document.getElementById("map-bg-stage");
     const mapStage = document.getElementById("map-stage");
     const mapCanvas = document.getElementById("map-canvas");
+    const mapHd = document.getElementById("map-hd");
     const svg = document.getElementById("city-map");
     const mapOverlay = document.getElementById("map-overlay");
     const mapCompass = document.getElementById("map-compass");
@@ -1521,9 +1557,97 @@
     document.getElementById("tiny-footer").textContent = `Real Web Mercator street maps & Haversine distance grading · ${CITIES.length} world cities (${DAILY_CITIES.length} over 1M + US/Canada 200k+).`;
     soundIcon.innerHTML = SOUND_SVG_ON;
 
-    // Zoom & Pan state (in mapInner CSS pixels)
+    // Zoom & Pan state (in mapInner CSS pixels) + Dynamic HD Tile Layer
     const zoomState = { scale: 1, tx: 0, ty: 0 };
     const MIN_ZOOM = 1, MAX_ZOOM = 4.2;
+    let hdTimer = null;
+    let hdToken = 0;
+
+    function clearHdLayer() {
+      if (hdTimer) { clearTimeout(hdTimer); hdTimer = null; }
+      hdToken++;
+      mapHd.classList.remove("visible");
+    }
+
+    async function renderHdViewport() {
+      if (!projector || zoomState.scale <= 1.15) {
+        mapHd.classList.remove("visible");
+        return;
+      }
+      const rect = mapInner.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+
+      const token = ++hdToken;
+      const baseVp = projector.vp;
+      const zoomBump = Math.max(1, Math.round(Math.log2(zoomState.scale)));
+      const hdZ = Math.min(16, baseVp.z + zoomBump);
+      const mult = Math.pow(2, hdZ - baseVp.z);
+
+      // Visible slice in normalized [0..1] map coordinates
+      const u0 = (-zoomState.tx) / (rect.width * zoomState.scale);
+      const u1 = (rect.width - zoomState.tx) / (rect.width * zoomState.scale);
+      const v0 = (-zoomState.ty) / (rect.height * zoomState.scale);
+      const v1 = (rect.height - zoomState.ty) / (rect.height * zoomState.scale);
+
+      const hx0 = (baseVp.x0 + u0 * (baseVp.x1 - baseVp.x0)) * mult;
+      const hx1 = (baseVp.x0 + u1 * (baseVp.x1 - baseVp.x0)) * mult;
+      const hy0 = (baseVp.y0 + v0 * (baseVp.y1 - baseVp.y0)) * mult;
+      const hy1 = (baseVp.y0 + v1 * (baseVp.y1 - baseVp.y0)) * mult;
+
+      const tx0 = Math.floor(hx0 / TILE_SIZE);
+      const tx1 = Math.floor(hx1 / TILE_SIZE);
+      const ty0 = Math.floor(hy0 / TILE_SIZE);
+      const ty1 = Math.floor(hy1 / TILE_SIZE);
+      const n = Math.pow(2, hdZ);
+
+      const tasks = [];
+      for (let tx = tx0; tx <= tx1; tx++) {
+        for (let ty = ty0; ty <= ty1; ty++) {
+          const wrapX = ((tx % n) + n) % n;
+          if (ty < 0 || ty >= n) continue;
+          const url = `https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/${hdZ}/${ty}/${wrapX}`;
+          tasks.push(loadTileImage(url).then(img => ({ tx, ty, img })));
+        }
+      }
+
+      const tiles = await Promise.all(tasks);
+      if (token !== hdToken) return;
+
+      const offW = (tx1 - tx0 + 1) * TILE_SIZE;
+      const offH = (ty1 - ty0 + 1) * TILE_SIZE;
+      const off = document.createElement("canvas");
+      off.width = offW;
+      off.height = offH;
+      const octx = off.getContext("2d");
+      octx.fillStyle = "#EAE2D3";
+      octx.fillRect(0, 0, offW, offH);
+
+      for (const { tx, ty, img } of tiles) {
+        if (img) octx.drawImage(img, (tx - tx0) * TILE_SIZE, (ty - ty0) * TILE_SIZE, TILE_SIZE, TILE_SIZE);
+      }
+
+      const hctx = mapHd.getContext("2d", { willReadFrequently: true });
+      hctx.clearRect(0, 0, W, H);
+      hctx.imageSmoothingEnabled = true;
+      hctx.imageSmoothingQuality = "high";
+      hctx.drawImage(
+        off,
+        hx0 - tx0 * TILE_SIZE,
+        hy0 - ty0 * TILE_SIZE,
+        hx1 - hx0,
+        hy1 - hy0,
+        0, 0, W, H
+      );
+      applyPastelGrade(hctx);
+      if (token === hdToken) mapHd.classList.add("visible");
+    }
+
+    function scheduleHdRender() {
+      clearHdLayer();
+      if (zoomState.scale > 1.15) {
+        hdTimer = setTimeout(() => { renderHdViewport(); }, 150);
+      }
+    }
 
     function clampZoomTransform() {
       const rect = mapInner.getBoundingClientRect();
@@ -1536,11 +1660,14 @@
 
     function applyZoomTransform(rerender = true) {
       clampZoomTransform();
-      mapStage.style.transform = `translate(${zoomState.tx.toFixed(1)}px, ${zoomState.ty.toFixed(1)}px) scale(${zoomState.scale.toFixed(4)})`;
+      const tf = `translate(${zoomState.tx.toFixed(1)}px, ${zoomState.ty.toFixed(1)}px) scale(${zoomState.scale.toFixed(4)})`;
+      mapBgStage.style.transform = tf;
+      mapStage.style.transform = tf;
       const isZoomed = zoomState.scale > 1.02;
       zoomResetBtn.classList.toggle("hidden", !isZoomed);
       zoomResetBtn.textContent = `${zoomState.scale.toFixed(1).replace(/\.0$/, "")}×`;
       svg.classList.toggle("panning", isZoomed);
+      scheduleHdRender();
       if (rerender && projector) {
         renderScaleBar();
         renderOverlay();
@@ -1569,6 +1696,7 @@
       zoomState.scale = 1;
       zoomState.tx = 0;
       zoomState.ty = 0;
+      clearHdLayer();
       applyZoomTransform(rerender);
     }
 
@@ -2255,6 +2383,8 @@
     const params = new URLSearchParams(window.location.search);
     if (params.get("mode") === "free") startFreePlayRound();
     else startDailyMode();
+    const qZoom = parseFloat(params.get("zoom"));
+    if (qZoom > 1) setTimeout(() => zoomAround(qZoom), 400);
   })();
   </script>
 </body>
