@@ -243,6 +243,140 @@
       color: var(--cream-card);
     }
 
+    /* Local Mode Control Bar */
+    .local-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 6px 10px;
+      padding: 1px 2px 2px;
+    }
+
+    .local-bar.hidden {
+      display: none;
+    }
+
+    .local-bar-left {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .local-anchor-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--cream-card);
+      border: 1.6px solid var(--border-ink);
+      border-radius: 999px;
+      padding: 4px 6px 4px 11px;
+      font-size: 12px;
+      font-weight: 800;
+      color: var(--ink);
+    }
+
+    .local-change-btn {
+      appearance: none;
+      border: 1.4px solid var(--border-ink);
+      background: var(--paper-dark);
+      color: var(--ink);
+      font-family: var(--font-display);
+      font-size: 11px;
+      font-weight: 800;
+      padding: 2px 8px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+
+    .local-change-btn:hover {
+      background: var(--butter-soft);
+    }
+
+    .mode-tag.local {
+      background: #D6EAF4;
+      color: var(--ink);
+    }
+
+    .local-setup-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .local-divider {
+      text-align: center;
+      font-size: 11.5px;
+      font-weight: 800;
+      color: var(--ink-faint);
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+    }
+
+    .local-search-input {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 12px;
+      border: 1.8px solid var(--border-ink);
+      background: var(--paper);
+      color: var(--ink);
+      font-family: var(--font-body);
+      font-size: 14px;
+      font-weight: 700;
+      outline: none;
+    }
+
+    .local-search-input:focus {
+      background: var(--cream-card);
+      box-shadow: 0 0 0 3px rgba(242, 193, 78, 0.35);
+    }
+
+    .local-search-results {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      max-height: 180px;
+      overflow-y: auto;
+    }
+
+    .local-city-opt {
+      appearance: none;
+      width: 100%;
+      text-align: left;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 7px 10px;
+      border-radius: 10px;
+      border: 1.4px solid rgba(38, 59, 64, 0.25);
+      background: var(--paper);
+      color: var(--ink);
+      font-family: var(--font-body);
+      font-size: 13px;
+      font-weight: 800;
+      cursor: pointer;
+    }
+
+    .local-city-opt:hover {
+      background: var(--butter-soft);
+      border-color: var(--ink);
+    }
+
+    .local-city-opt span {
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--ink-soft);
+    }
+
+    .local-privacy {
+      font-size: 11.5px;
+      color: var(--ink-faint);
+      text-align: center;
+      font-weight: 600;
+    }
+
     /* City Banner Ribbon */
     .city-ribbon {
       display: flex;
@@ -1019,7 +1153,7 @@
       .city-ribbon-name { font-size: 15px; }
     }
 
-    @media (max-width: 440px) {
+    @media (max-width: 520px) {
       .hide-xs { display: none; }
     }
   </style>
@@ -1037,16 +1171,17 @@
         </div>
         <div>
           <h1>LandmarkGuessr</h1>
-          <div class="brand-sub" id="brand-sub">world cities (1M+)</div>
+          <div class="brand-sub" id="brand-sub">world cities</div>
         </div>
       </div>
 
       <div class="controls-row">
         <div class="mode-switch" role="tablist" aria-label="Game mode">
           <button type="button" class="mode-btn active" id="mode-daily" role="tab" aria-selected="true">Daily</button>
+          <button type="button" class="mode-btn" id="mode-local" role="tab" aria-selected="false">Local</button>
           <button type="button" class="mode-btn" id="mode-free" role="tab" aria-selected="false">Free<span class="hide-xs">&nbsp;Play</span></button>
         </div>
-        <button class="icon-btn hidden" id="btn-new-city" type="button" title="Roll a new random 1M+ city">
+        <button class="icon-btn hidden" id="btn-new-city" type="button" title="Roll a new city">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="8.5" cy="8.5" r="1.4" fill="currentColor"/><circle cx="15.5" cy="8.5" r="1.4" fill="currentColor"/><circle cx="12" cy="12" r="1.4" fill="currentColor"/><circle cx="8.5" cy="15.5" r="1.4" fill="currentColor"/><circle cx="15.5" cy="15.5" r="1.4" fill="currentColor"/></svg>
           <span>New City</span>
         </button>
@@ -1058,6 +1193,9 @@
 
     <!-- Continent Filter Bar (Free Play) -->
     <div class="continent-bar hidden" id="continent-bar" role="group" aria-label="Filter Free Play by continent"></div>
+
+    <!-- Local Range & Anchor Bar (Local Mode) -->
+    <div class="local-bar hidden" id="local-bar" role="group" aria-label="Local mode range and location"></div>
 
     <!-- Current City Ribbon -->
     <div class="city-ribbon">
@@ -1212,6 +1350,16 @@
         { minPct: 0.56, title: "Savvy Traveler" },
         { minPct: 0.38, title: "Happy Tourist" },
         { minPct: 0, title: "Lost with a Map" }
+      ]
+    };
+
+    const LOCAL_CONFIG = {
+      popExponent: 0.45,
+      homeAreaKm: 25,
+      ranges: [
+        { id: "nearby", label: "Nearby", lambdaKm: 150 },
+        { id: "regional", label: "Regional", lambdaKm: 450 },
+        { id: "wide", label: "Wide", lambdaKm: 1200 }
       ]
     };
 
@@ -1924,13 +2072,18 @@
     // =========================================================================
     //  STATE
     // =========================================================================
+    const initialStore = loadStore();
     const state = {
-      mode: "daily", // "daily" | "free"
+      mode: "daily", // "daily" | "local" | "free"
       continent: "All",
       dateKey: getTodayKey(),
       city: null,
       queue: [],
       freeDeck: [],
+      localAnchor: initialStore.localAnchor || null, // { lat, lon, label }
+      localRange: initialStore.localRange || "regional",
+      localPlayedIds: new Set(),
+      localDistKm: null,
       roundIdx: 0,
       phase: "loading",
       guessLL: null,
@@ -1941,6 +2094,60 @@
       dragging: false,
       errorMsg: null
     };
+
+    function saveLocalPrefs() {
+      const s = loadStore();
+      s.localAnchor = state.localAnchor;
+      s.localRange = state.localRange;
+      saveStore(s);
+    }
+
+    function getLocalRangeConfig() {
+      return LOCAL_CONFIG.ranges.find(r => r.id === state.localRange) || LOCAL_CONFIG.ranges[1];
+    }
+
+    // Gravity model: w_i = pop_i^alpha * exp(-distance_i / lambda)
+    // Sampled without replacement per session so players get a fun local-to-regional mix without repeats.
+    function drawLocalCity() {
+      if (!state.localAnchor) return null;
+      const { lat: aLat, lon: aLon } = state.localAnchor;
+      const { lambdaKm } = getLocalRangeConfig();
+      const alpha = LOCAL_CONFIG.popExponent;
+
+      const buildCandidates = excludePlayed => {
+        const list = [];
+        let totalW = 0;
+        for (const c of CITIES) {
+          if (state.city && c.id === state.city.id) continue;
+          if (excludePlayed && state.localPlayedIds.has(c.id)) continue;
+          const d = haversineKm(aLat, aLon, c.lat, c.lon);
+          const w = Math.pow(Math.max(10000, c.pop), alpha) * Math.exp(-d / lambdaKm);
+          if (w > 1e-12) {
+            totalW += w;
+            list.push({ city: c, d, cumW: totalW });
+          }
+        }
+        return { list, totalW };
+      };
+
+      let { list, totalW } = buildCandidates(true);
+      if (list.length === 0) {
+        state.localPlayedIds.clear();
+        ({ list, totalW } = buildCandidates(false));
+      }
+      if (list.length === 0) return null;
+
+      const r = Math.random() * totalW;
+      let lo = 0, hi = list.length - 1;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (list[mid].cumW < r) lo = mid + 1;
+        else hi = mid;
+      }
+      const chosen = list[lo];
+      state.localPlayedIds.add(chosen.city.id);
+      return chosen;
+    }
 
     function getFreePool() {
       if (state.continent === "All") return CITIES;
@@ -1980,9 +2187,11 @@
     const mapHint = document.getElementById("map-hint");
     const postcardPanel = document.getElementById("postcard-panel");
     const modeDailyBtn = document.getElementById("mode-daily");
+    const modeLocalBtn = document.getElementById("mode-local");
     const modeFreeBtn = document.getElementById("mode-free");
     const newCityBtn = document.getElementById("btn-new-city");
     const continentBar = document.getElementById("continent-bar");
+    const localBar = document.getElementById("local-bar");
     const modeTag = document.getElementById("mode-tag");
     const cityNameEl = document.getElementById("city-name");
     const cityCountryEl = document.getElementById("city-country");
@@ -2214,20 +2423,71 @@
       });
     }
 
+    function formatLocalDistLabel(km) {
+      if (km == null) return "Local";
+      if (km < LOCAL_CONFIG.homeAreaKm) return "Local · Your area";
+      return `Local · ${Math.round(km).toLocaleString()} km away`;
+    }
+
+    function renderLocalBar() {
+      localBar.classList.toggle("hidden", state.mode !== "local");
+      if (state.mode !== "local") return;
+      localBar.innerHTML = `
+        <div class="local-bar-left">
+          ${LOCAL_CONFIG.ranges.map(r => `
+            <button type="button" class="cont-chip ${state.localRange === r.id ? "active" : ""}" data-range="${r.id}">${r.label}</button>
+          `).join("")}
+        </div>
+        ${state.localAnchor ? `
+          <div class="local-anchor-pill">
+            <span>Near ${state.localAnchor.label}</span>
+            <button type="button" class="local-change-btn" id="btn-change-anchor">Change</button>
+          </div>
+        ` : ""}
+      `;
+      localBar.querySelectorAll(".cont-chip").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const picked = btn.dataset.range;
+          if (state.localRange === picked) return;
+          playSound("click");
+          state.localRange = picked;
+          state.localPlayedIds.clear();
+          saveLocalPrefs();
+          if (state.localAnchor) startLocalMode(false);
+          else renderLocalBar();
+        });
+      });
+      const chBtn = document.getElementById("btn-change-anchor");
+      if (chBtn) {
+        chBtn.addEventListener("click", () => {
+          playSound("click");
+          startLocalMode(true);
+        });
+      }
+    }
+
     function renderHeaderAndStats() {
       const store = loadStore();
       const city = state.city;
       modeDailyBtn.classList.toggle("active", state.mode === "daily");
+      modeLocalBtn.classList.toggle("active", state.mode === "local");
       modeFreeBtn.classList.toggle("active", state.mode === "free");
-      newCityBtn.classList.toggle("hidden", state.mode !== "free");
+      newCityBtn.classList.toggle("hidden", state.mode === "daily" || state.phase === "local-setup");
       renderContinentBar();
+      renderLocalBar();
 
+      modeTag.classList.remove("free", "local");
       if (state.mode === "daily") {
         modeTag.textContent = `Daily · ${state.dateKey}`;
-        modeTag.classList.remove("free");
         stat2Label.textContent = "Daily Streak";
         stat2Val.textContent = String(store.dailyStreak || 0);
         stat2Sub.textContent = (store.dailyStreak || 0) === 1 ? "day" : "days";
+      } else if (state.mode === "local") {
+        modeTag.textContent = formatLocalDistLabel(state.localDistKm);
+        modeTag.classList.add("local");
+        stat2Label.textContent = "Local Range";
+        stat2Val.textContent = getLocalRangeConfig().label;
+        stat2Sub.textContent = `~${getLocalRangeConfig().lambdaKm} km`;
       } else {
         const pool = getFreePool();
         const poolIds = new Set(pool.map(c => c.id));
@@ -2239,17 +2499,24 @@
         stat2Sub.textContent = `of ${pool.length}`;
       }
 
-      if (city) {
+      if (state.phase === "local-setup") {
+        cityNameEl.textContent = "Choose your area";
+        cityCountryEl.textContent = "";
+        cityPopEl.textContent = "";
+        cityPopEl.style.visibility = "hidden";
+      } else if (city) {
         cityNameEl.textContent = city.name;
         cityCountryEl.textContent = city.country;
         cityPopEl.textContent = `Pop. ${formatPop(city.pop)}`;
+        cityPopEl.style.visibility = "visible";
       } else {
         cityNameEl.textContent = "Scouting…";
         cityCountryEl.textContent = "";
         cityPopEl.textContent = "";
+        cityPopEl.style.visibility = "hidden";
       }
 
-      const maxPts = (state.queue.length || ROUND_SIZE) * 1000;
+      const maxPts = (state.queue.length || ROUND_SIZE) * SCORING_CONFIG.pointsPerPin;
       scoreVal.textContent = state.score.toLocaleString();
       scoreSub.textContent = `of ${maxPts.toLocaleString()}`;
     }
@@ -2264,20 +2531,120 @@
     }
 
     function buildShareText() {
-      const maxTotal = state.queue.length * 1000;
+      const maxTotal = state.queue.length * SCORING_CONFIG.pointsPerPin;
       const emojis = state.results.map(r => r.grade.emoji).join("");
       const head = state.mode === "daily"
         ? `LandmarkGuessr · Daily (${state.dateKey})`
-        : `LandmarkGuessr · Free Play`;
+        : state.mode === "local"
+          ? `LandmarkGuessr · ${formatLocalDistLabel(state.localDistKm)}`
+          : `LandmarkGuessr · Free Play`;
       return `${head}\n${state.city.name}, ${state.city.country} (Pop. ${formatPop(state.city.pop)})\n${state.score.toLocaleString()} / ${maxTotal.toLocaleString()} · ${emojis}\nhttps://epshteinmatthew.github.io/mapgame.html`;
     }
 
     function renderPostcard() {
       const city = state.city;
-      if (state.phase === "loading") {
+      if (state.phase === "local-setup") {
         postcardPanel.innerHTML = `
           <div class="postcard-header">
-            <span class="round-badge">${state.mode === "daily" ? "Daily Challenge" : "Free Play"}</span>
+            <span class="round-badge">Local Mode</span>
+            <span class="passport-rank">Nearby Cities</span>
+          </div>
+          <div class="stamp-stage">
+            <div class="sticker-box" aria-hidden="true">${iconImgHtml("park")}</div>
+            <div class="landmark-meta">
+              <div class="landmark-kicker">Play Near Home</div>
+              <div class="landmark-title">Where are you?</div>
+              <p class="landmark-clue">Cities are weighted by distance &amp; population so you get familiar local and regional spots.</p>
+            </div>
+          </div>
+          <div class="local-setup-stack">
+            <button type="button" class="btn-primary" id="btn-use-gps">Use My Location</button>
+            <div class="local-privacy" id="local-gps-status">Location stays on your device — never sent to a server.</div>
+            <div class="local-divider">or pick any home city</div>
+            <input type="text" class="local-search-input" id="local-city-search" placeholder="Search 2,987 cities (e.g. Austin, Toronto, Tokyo)…" autocomplete="off" />
+            <div class="local-search-results" id="local-search-results"></div>
+          </div>
+        `;
+
+        const gpsBtn = document.getElementById("btn-use-gps");
+        const gpsStatus = document.getElementById("local-gps-status");
+        gpsBtn.addEventListener("click", () => {
+          playSound("click");
+          if (!navigator.geolocation) {
+            gpsStatus.textContent = "Geolocation isn't supported here — search a home city below!";
+            return;
+          }
+          gpsBtn.disabled = true;
+          gpsBtn.textContent = "Finding your location…";
+          navigator.geolocation.getCurrentPosition(
+            pos => {
+              const { latitude: lat, longitude: lon } = pos.coords;
+              // Find closest city name for a friendly label
+              let best = null, bestD = Infinity;
+              for (const c of CITIES) {
+                const d = haversineKm(lat, lon, c.lat, c.lon);
+                if (d < bestD) { bestD = d; best = c; }
+              }
+              const label = best && bestD < 80 ? best.name : "Your location";
+              state.localAnchor = { lat, lon, label };
+              state.localPlayedIds.clear();
+              saveLocalPrefs();
+              startLocalMode(false);
+            },
+            () => {
+              gpsBtn.disabled = false;
+              gpsBtn.textContent = "Use My Location";
+              gpsStatus.textContent = "Location permission declined — pick a home city below instead!";
+            },
+            { enableHighAccuracy: false, timeout: 10000, maximumAge: 600000 }
+          );
+        });
+
+        const searchInput = document.getElementById("local-city-search");
+        const resultsBox = document.getElementById("local-search-results");
+        const renderMatches = q => {
+          const term = q.trim().toLowerCase();
+          if (!term) {
+            resultsBox.innerHTML = "";
+            return;
+          }
+          const matches = CITIES
+            .filter(c => c.name.toLowerCase().includes(term) || c.country.toLowerCase().includes(term))
+            .sort((a, b) => {
+              const aStarts = a.name.toLowerCase().startsWith(term) ? 1 : 0;
+              const bStarts = b.name.toLowerCase().startsWith(term) ? 1 : 0;
+              return (bStarts - aStarts) || (b.pop - a.pop);
+            })
+            .slice(0, 6);
+
+          resultsBox.innerHTML = matches.map((c, idx) => `
+            <button type="button" class="local-city-opt" data-idx="${idx}">
+              <strong>${c.name}</strong>
+              <span>${c.country}</span>
+            </button>
+          `).join("");
+
+          resultsBox.querySelectorAll(".local-city-opt").forEach(btn => {
+            btn.addEventListener("click", () => {
+              const picked = matches[parseInt(btn.dataset.idx, 10)];
+              if (!picked) return;
+              playSound("click");
+              state.localAnchor = { lat: picked.lat, lon: picked.lon, label: picked.name };
+              state.localPlayedIds.clear();
+              saveLocalPrefs();
+              startLocalMode(false);
+            });
+          });
+        };
+        searchInput.addEventListener("input", e => renderMatches(e.target.value));
+        return;
+      }
+
+      if (state.phase === "loading") {
+        const modeTitle = state.mode === "daily" ? "Daily Challenge" : state.mode === "local" ? "Local Mode" : "Free Play";
+        postcardPanel.innerHTML = `
+          <div class="postcard-header">
+            <span class="round-badge">${modeTitle}</span>
             <span class="passport-rank">Live Wiki</span>
           </div>
           <div class="stamp-stage">
@@ -2313,6 +2680,7 @@
           retryBtn.addEventListener("click", () => {
             playSound("click");
             if (state.mode === "daily") startDailyMode();
+            else if (state.mode === "local") startLocalMode(false);
             else startFreePlayRound();
           });
         }
@@ -2347,8 +2715,10 @@
           <div class="summary-actions">
             <button type="button" class="btn-primary btn-share" id="btn-share">Share PNG</button>
             ${state.mode === "daily"
-              ? `<button type="button" class="btn-primary btn-next" id="btn-go-free">Play Random Cities →</button>`
-              : `<button type="button" class="btn-primary btn-next" id="btn-next-random">Next Random City →</button>`
+              ? `<button type="button" class="btn-primary btn-next" id="btn-go-local">Play Local Cities →</button>`
+              : state.mode === "local"
+                ? `<button type="button" class="btn-primary btn-next" id="btn-next-local">Next Local City →</button>`
+                : `<button type="button" class="btn-primary btn-next" id="btn-next-random">Next Random City →</button>`
             }
           </div>
         `;
@@ -2359,8 +2729,11 @@
           openShareModal();
         });
 
-        const goFree = document.getElementById("btn-go-free");
-        if (goFree) goFree.addEventListener("click", () => { playSound("click"); switchMode("free"); });
+        const goLocal = document.getElementById("btn-go-local");
+        if (goLocal) goLocal.addEventListener("click", () => { playSound("click"); switchMode("local"); });
+
+        const nextLocal = document.getElementById("btn-next-local");
+        if (nextLocal) nextLocal.addEventListener("click", () => { playSound("click"); startLocalMode(false); });
 
         const nextRand = document.getElementById("btn-next-random");
         if (nextRand) nextRand.addEventListener("click", () => { playSound("click"); startFreePlayRound(); });
@@ -2613,11 +2986,15 @@
       ctx.fillText("LandmarkGuessr", rx + 46, 81);
 
       // Mode pill
-      const badgeTxt = state.mode === "daily" ? `DAILY · ${state.dateKey}` : "FREE PLAY";
+      const badgeTxt = state.mode === "daily"
+        ? `DAILY · ${state.dateKey}`
+        : state.mode === "local"
+          ? formatLocalDistLabel(state.localDistKm).toUpperCase()
+          : "FREE PLAY";
       ctx.font = `800 13px ${fontDisplay}`;
       const bw = ctx.measureText(badgeTxt).width + 24;
       roundRectPath(ctx, rx, 108, bw, 28, 14);
-      ctx.fillStyle = state.mode === "daily" ? "#FCEAB8" : "#CBE2D3";
+      ctx.fillStyle = state.mode === "daily" ? "#FCEAB8" : state.mode === "local" ? "#D6EAF4" : "#CBE2D3";
       ctx.fill();
       ctx.lineWidth = 1.8; ctx.strokeStyle = "#263B40"; ctx.stroke();
       ctx.fillStyle = "#263B40";
@@ -2882,8 +3259,55 @@
       }
     }
 
+    async function startLocalMode(forcePicker = false) {
+      const token = ++loadToken;
+      state.mode = "local";
+
+      if (forcePicker || !state.localAnchor) {
+        state.phase = "local-setup";
+        state.city = null;
+        state.queue = [];
+        state.results = [];
+        state.score = 0;
+        state.guessLL = null;
+        state.localDistKm = null;
+        mapOverlay.innerHTML = "";
+        mapLoading.classList.add("hidden");
+        renderHeaderAndStats();
+        renderPostcard();
+        return;
+      }
+
+      try {
+        for (let attempt = 0; attempt < WIKI_CONFIG.maxFreePlayRetries; attempt++) {
+          const pickedEntry = drawLocalCity();
+          if (!pickedEntry) break;
+          const { city: baseCity, d } = pickedEntry;
+          if (token !== loadToken) return;
+          state.localDistKm = d;
+          showLoadingCity(baseCity);
+          const cands = await fetchCityLandmarksLive(baseCity);
+          if (token !== loadToken) return;
+          const picked = selectRandomLandmarks(cands, ROUND_SIZE);
+          if (picked.length >= ROUND_SIZE) {
+            const fitted = fitCityViewport(baseCity, picked);
+            loadCityRound(fitted, picked, null);
+            return;
+          }
+        }
+        throw new Error("Could not find enough landmarks nearby. Try widening the Local range!");
+      } catch (err) {
+        if (token !== loadToken) return;
+        state.phase = "error";
+        state.errorMsg = err && err.message ? err.message : "Could not reach Wikipedia.";
+        mapLoading.classList.add("hidden");
+        renderPostcard();
+      }
+    }
+
     function switchMode(mode) {
       if (mode === "daily") startDailyMode();
+      else if (mode === "local") startLocalMode(false);
       else startFreePlayRound();
     }
 
@@ -2901,7 +3325,7 @@
 
       if (glMap) {
         glMap.fitBounds(computeBoundsForPoints([[gLat, gLon], trueLL]), {
-          padding: 74, maxZoom: 14.5, duration: 320
+          padding: MAP_CONFIG.revealPaddingPx, maxZoom: MAP_CONFIG.revealMaxZoom, duration: 320
         });
       }
 
@@ -2938,7 +3362,7 @@
         if (glMap && state.results.length) {
           const pts = [];
           for (const r of state.results) { pts.push(r.guessLL, r.trueLL); }
-          glMap.fitBounds(computeBoundsForPoints(pts), { padding: 56, maxZoom: 14.2, duration: 320 });
+          glMap.fitBounds(computeBoundsForPoints(pts), { padding: MAP_CONFIG.fitPaddingPx, maxZoom: MAP_CONFIG.fitMaxZoom, duration: 320 });
         }
         playSound("finish");
         burstConfetti(0.5, 0.35, 42);
@@ -2981,6 +3405,12 @@
       switchMode("daily");
     });
 
+    modeLocalBtn.addEventListener("click", () => {
+      if (state.mode === "local") return;
+      playSound("click");
+      switchMode("local");
+    });
+
     modeFreeBtn.addEventListener("click", () => {
       if (state.mode === "free") return;
       playSound("click");
@@ -2989,7 +3419,8 @@
 
     newCityBtn.addEventListener("click", () => {
       playSound("click");
-      startFreePlayRound();
+      if (state.mode === "local") startLocalMode(false);
+      else startFreePlayRound();
     });
 
     toggleSoundBtn.addEventListener("click", () => {
@@ -3085,7 +3516,9 @@
 
     // Boot
     const params = new URLSearchParams(window.location.search);
-    if (params.get("mode") === "free") startFreePlayRound();
+    const initMode = params.get("mode");
+    if (initMode === "free") startFreePlayRound();
+    else if (initMode === "local") startLocalMode(false);
     else startDailyMode();
     const qZoom = parseFloat(params.get("zoom"));
     if (qZoom > 1) {
