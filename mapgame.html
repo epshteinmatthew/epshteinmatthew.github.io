@@ -2334,38 +2334,67 @@
       ctx.fillStyle = "#F3ECDF";
       ctx.fillRect(mx, my, mw, mh);
 
+      const isDaily = state.mode === "daily";
+      const fontDisplay = "ui-rounded, 'SF Pro Rounded', 'Nunito', system-ui, sans-serif";
+
       if (glMap) {
         try {
           const glCanvas = glMap.getCanvas();
-          // Center-crop / cover fit MapLibre canvas into (mx, my, mw, mh)
           const srcW = glCanvas.width, srcH = glCanvas.height;
-          const scale = Math.max(mw / srcW, mh / srcH);
+          const overscan = isDaily ? 1.06 : 1.0;
+          const scale = Math.max(mw / srcW, mh / srcH) * overscan;
           const dw = srcW * scale, dh = srcH * scale;
           const dx = mx + (mw - dw) / 2;
           const dy = my + (mh - dh) / 2;
+
+          ctx.save();
+          if (isDaily) ctx.filter = "blur(8px)";
           ctx.drawImage(glCanvas, dx, dy, dw, dh);
+          ctx.restore();
 
-          // Project pins & flags onto the exact drawn map coordinates!
-          const rect = mapInner.getBoundingClientRect();
-          const cssW = rect.width || W, cssH = rect.height || H;
-          const projPt = (lat, lon) => {
-            const p = glMap.project([lon, lat]);
-            return [dx + (p.x / cssW) * dw, dy + (p.y / cssH) * dh];
-          };
+          if (isDaily) {
+            // Soft warm frost + spoiler-free badge over blurred Daily map
+            ctx.fillStyle = "rgba(251, 246, 236, 0.22)";
+            ctx.fillRect(mx, my, mw, mh);
 
-          for (const res of state.results) {
-            if (!res.guessLL || !res.trueLL) continue;
-            const [gx, gy] = projPt(res.guessLL[0], res.guessLL[1]);
-            const [tx, ty] = projPt(res.trueLL[0], res.trueLL[1]);
-            ctx.save();
+            const pillW = 264, pillH = 44;
+            const px = mx + (mw - pillW) / 2;
+            const py = my + (mh - pillH) / 2;
+            roundRectPath(ctx, px, py, pillW, pillH, 22);
+            ctx.fillStyle = "rgba(255, 253, 248, 0.94)";
+            ctx.fill();
+            ctx.lineWidth = 2.2;
             ctx.strokeStyle = "#263B40";
-            ctx.lineWidth = 3;
-            ctx.setLineDash([7, 5]);
-            ctx.lineCap = "round";
-            ctx.beginPath(); ctx.moveTo(gx, gy); ctx.lineTo(tx, ty); ctx.stroke();
-            ctx.restore();
-            drawCanvasPin(ctx, gx, gy, "#E86F51");
-            drawCanvasFlag(ctx, tx, ty);
+            ctx.stroke();
+
+            ctx.fillStyle = "#263B40";
+            ctx.font = `900 15px ${fontDisplay}`;
+            ctx.textAlign = "center";
+            ctx.fillText("NO SPOILERS · DAILY MAP", mx + mw / 2, py + 27);
+            ctx.textAlign = "left";
+          } else {
+            // Free Play: project pins & flags onto the exact drawn map coordinates
+            const rect = mapInner.getBoundingClientRect();
+            const cssW = rect.width || W, cssH = rect.height || H;
+            const projPt = (lat, lon) => {
+              const p = glMap.project([lon, lat]);
+              return [dx + (p.x / cssW) * dw, dy + (p.y / cssH) * dh];
+            };
+
+            for (const res of state.results) {
+              if (!res.guessLL || !res.trueLL) continue;
+              const [gx, gy] = projPt(res.guessLL[0], res.guessLL[1]);
+              const [tx, ty] = projPt(res.trueLL[0], res.trueLL[1]);
+              ctx.save();
+              ctx.strokeStyle = "#263B40";
+              ctx.lineWidth = 3;
+              ctx.setLineDash([7, 5]);
+              ctx.lineCap = "round";
+              ctx.beginPath(); ctx.moveTo(gx, gy); ctx.lineTo(tx, ty); ctx.stroke();
+              ctx.restore();
+              drawCanvasPin(ctx, gx, gy, "#E86F51");
+              drawCanvasFlag(ctx, tx, ty);
+            }
           }
         } catch (_) {}
       }
@@ -2379,7 +2408,6 @@
 
       // Right side: Passport header & stats
       const rx = 720, rw = CW - rx - 52;
-      const fontDisplay = "ui-rounded, 'SF Pro Rounded', 'Nunito', system-ui, sans-serif";
 
       // Brand stamp
       roundRectPath(ctx, rx, 56, 36, 36, 10);
