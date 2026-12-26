@@ -2268,15 +2268,19 @@
     function drawCanvasPin(ctx, x, y, color) {
       ctx.save();
       ctx.translate(x, y);
-      ctx.fillStyle = "rgba(38,59,64,0.22)";
-      ctx.beginPath(); ctx.ellipse(0, 1, 7, 3, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.scale(0.82, 0.82);
+      ctx.fillStyle = "rgba(38,59,64,0.24)";
+      ctx.beginPath(); ctx.ellipse(0, 1, 8.5, 3.6, 0, 0, Math.PI * 2); ctx.fill();
+      const pinPath = new Path2D("M 0 0 C -1.4 -5.5 -13 -17 -13 -27 A 13 13 0 1 1 13 -27 C 13 -17 1.4 -5.5 0 0 Z");
       ctx.fillStyle = color;
       ctx.strokeStyle = "#263B40";
-      ctx.lineWidth = 2.2;
-      ctx.beginPath();
-      ctx.arc(0, 0, 6.5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
+      ctx.lineWidth = 2.4;
+      ctx.lineJoin = "round";
+      ctx.fill(pinPath);
+      ctx.stroke(pinPath);
+      ctx.fillStyle = "#FFFDF8";
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(0, -27, 4.8, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
       ctx.restore();
     }
 
@@ -2409,14 +2413,25 @@
       // Right side: Passport header & stats
       const rx = 720, rw = CW - rx - 52;
 
-      // Brand stamp
-      roundRectPath(ctx, rx, 56, 36, 36, 10);
+      // Brand stamp (exact match to header pin stamp)
+      ctx.save();
+      ctx.translate(rx + 18, 74);
+      ctx.rotate(-0.055);
+      roundRectPath(ctx, -18, -18, 36, 36, 10);
       ctx.fillStyle = "#E86F51"; ctx.fill();
       ctx.lineWidth = 2; ctx.strokeStyle = "#263B40"; ctx.stroke();
+      ctx.translate(-12, -12);
+      const stampPin = new Path2D("M12 2.5C8.13 2.5 5 5.6 5 9.4C5 14.5 12 21.5 12 21.5C12 21.5 19 14.5 19 9.4C19 5.6 15.87 2.5 12 2.5Z");
       ctx.fillStyle = "#FFFDF8";
-      ctx.beginPath(); ctx.arc(rx + 18, 72, 6.5, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = "#263B40";
+      ctx.lineWidth = 2.1;
+      ctx.lineJoin = "round";
+      ctx.fill(stampPin);
+      ctx.stroke(stampPin);
       ctx.fillStyle = "#F2C14E";
-      ctx.beginPath(); ctx.arc(rx + 18, 72, 2.8, 0, Math.PI * 2); ctx.fill();
+      ctx.lineWidth = 1.9;
+      ctx.beginPath(); ctx.arc(12, 9.4, 2.8, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.restore();
 
       ctx.fillStyle = "#263B40";
       ctx.font = `900 22px ${fontDisplay}`;
