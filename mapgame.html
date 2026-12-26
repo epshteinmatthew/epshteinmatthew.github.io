@@ -1560,30 +1560,80 @@
       }).observe(mapGlEl);
     }
 
+    let wheelTargetZoom = null;
+    let wheelAnchorLL = null;
+    let wheelRafId = null;
+    let wheelLastTs = 0;
+
+    function stopSmoothWheel() {
+      if (wheelRafId !== null) {
+        cancelAnimationFrame(wheelRafId);
+        wheelRafId = null;
+      }
+      wheelTargetZoom = null;
+      wheelAnchorLL = null;
+    }
+
     function stepZoom(delta) {
       if (!glMap) return;
+      stopSmoothWheel();
       const cur = targetZoom !== null ? targetZoom : glMap.getZoom();
       targetZoom = Math.max(MAP_CONFIG.minZoom, Math.min(MAP_CONFIG.maxZoom, cur + delta));
       glMap.easeTo({
         zoom: targetZoom,
-        duration: 180,
+        duration: 220,
         easing: t => 1 - Math.pow(1 - t, 3)
       });
+    }
+
+    function tickSmoothWheel(ts) {
+      if (!glMap || wheelTargetZoom === null) {
+        wheelRafId = null;
+        return;
+      }
+      const dt = wheelLastTs ? Math.min(32, Math.max(4, ts - wheelLastTs)) : 16.67;
+      wheelLastTs = ts;
+
+      const cur = glMap.getZoom();
+      const diff = wheelTargetZoom - cur;
+      if (Math.abs(diff) < 0.002) {
+        glMap.zoomTo(wheelTargetZoom, { around: wheelAnchorLL, duration: 0 });
+        stopSmoothWheel();
+        return;
+      }
+      // Frame-rate-independent exponential smoothing (~55ms time constant)
+      const alpha = 1 - Math.exp(-dt / 55);
+      const next = cur + diff * alpha;
+      glMap.zoomTo(next, { around: wheelAnchorLL, duration: 0 });
+      wheelRafId = requestAnimationFrame(tickSmoothWheel);
     }
 
     function zoomAroundClientPoint(deltaZoom, clientX, clientY) {
       if (!glMap) return;
       targetZoom = null;
       if (glMap.isEasing()) glMap.stop();
-      const curZoom = glMap.getZoom();
-      const nextZoom = Math.max(MAP_CONFIG.minZoom, Math.min(MAP_CONFIG.maxZoom, curZoom + deltaZoom));
-      if (Math.abs(nextZoom - curZoom) < 1e-4) return; // Never drift sideways at min/max zoom!
+
+      const cur = glMap.getZoom();
+      // Instant direction reversal: if user reverses scroll mid-glide, pivot from current zoom
+      if (
+        wheelTargetZoom === null ||
+        (deltaZoom > 0 && wheelTargetZoom < cur) ||
+        (deltaZoom < 0 && wheelTargetZoom > cur)
+      ) {
+        wheelTargetZoom = cur;
+      }
+
+      const nextTarget = Math.max(MAP_CONFIG.minZoom, Math.min(MAP_CONFIG.maxZoom, wheelTargetZoom + deltaZoom));
+      if (Math.abs(nextTarget - cur) < 1e-4 && wheelRafId === null) return;
 
       const rect = mapGlEl.getBoundingClientRect();
-      const mx = clientX - rect.left;
-      const my = clientY - rect.top;
-      const anchor = glMap.unproject([mx, my]);
-      glMap.zoomTo(nextZoom, { around: anchor, duration: 0 });
+      wheelAnchorLL = glMap.unproject([clientX - rect.left, clientY - rect.top]);
+      wheelTargetZoom = nextTarget;
+
+      if (wheelRafId === null) {
+        wheelLastTs = 0;
+        wheelRafId = requestAnimationFrame(tickSmoothWheel);
+      }
     }
 
     function ensureVectorMap() {
@@ -1613,19 +1663,18 @@
             preserveDrawingBuffer: true
           });
 
-          // Zero-lag, zero-overshoot wheel & trackpad-pinch zoom locked to cursor
+          // Smooth rAF wheel & trackpad-pinch zoom locked to cursor
           mapGlEl.addEventListener("wheel", evt => {
             evt.preventDefault();
             let dy = evt.deltaY;
             if (evt.deltaMode === 1) dy *= 32;
             else if (evt.deltaMode === 2) dy *= 300;
-            // Trackpad pinch sends ctrlKey=true with smaller deltaY values
             const sensitivity = evt.ctrlKey ? 0.012 : 0.0024;
             const deltaZ = Math.max(-0.85, Math.min(0.85, -dy * sensitivity));
             zoomAroundClientPoint(deltaZ, evt.clientX, evt.clientY);
           }, { passive: false });
 
-          glMap.on("dragstart", () => { targetZoom = null; });
+          glMap.on("dragstart", () => { targetZoom = null; stopSmoothWheel(); });
           glMap.on("moveend", () => { targetZoom = null; });
 
           // Sync SVG pins/flags on "render" (exact WebGL frame, zero 1-frame lag!)
@@ -1967,7 +2016,8 @@
 
     function resetZoom(animate = true) {
       if (!glMap || !baseCityBounds) return;
-      glMap.fitBounds(baseCityBounds, { padding: 56, maxZoom: 14.2, duration: animate ? 260 : 0 });
+      stopSmoothWheel();
+      glMap.fitBounds(baseCityBounds, { padding: MAP_CONFIG.fitPaddingPx, maxZoom: MAP_CONFIG.fitMaxZoom, duration: animate ? 260 : 0 });
     }
 
     const SVG_NS = "http://www.w3.org/2000/svg";
