@@ -1535,6 +1535,56 @@
     let glMapReadyPromise = null;
     let baseCityZoom = 12.5;
     let baseCityBounds = null;
+    let targetZoom = null;
+    let mapGlSize = { w: W, h: H };
+
+    function syncMapGlSize() {
+      const rect = mapGlEl.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        mapGlSize.w = rect.width;
+        mapGlSize.h = rect.height;
+      }
+    }
+
+    let resizeObserverAttached = false;
+    function attachMapResizeObserver() {
+      if (resizeObserverAttached || typeof ResizeObserver === "undefined") return;
+      resizeObserverAttached = true;
+      new ResizeObserver(() => {
+        syncMapGlSize();
+        if (glMap) {
+          glMap.resize();
+          renderScaleBar();
+          updateOverlayPositions();
+        }
+      }).observe(mapGlEl);
+    }
+
+    function stepZoom(delta) {
+      if (!glMap) return;
+      const cur = targetZoom !== null ? targetZoom : glMap.getZoom();
+      targetZoom = Math.max(MAP_CONFIG.minZoom, Math.min(MAP_CONFIG.maxZoom, cur + delta));
+      glMap.easeTo({
+        zoom: targetZoom,
+        duration: 180,
+        easing: t => 1 - Math.pow(1 - t, 3)
+      });
+    }
+
+    function zoomAroundClientPoint(deltaZoom, clientX, clientY) {
+      if (!glMap) return;
+      targetZoom = null;
+      if (glMap.isEasing()) glMap.stop();
+      const curZoom = glMap.getZoom();
+      const nextZoom = Math.max(MAP_CONFIG.minZoom, Math.min(MAP_CONFIG.maxZoom, curZoom + deltaZoom));
+      if (Math.abs(nextZoom - curZoom) < 1e-4) return; // Never drift sideways at min/max zoom!
+
+      const rect = mapGlEl.getBoundingClientRect();
+      const mx = clientX - rect.left;
+      const my = clientY - rect.top;
+      const anchor = glMap.unproject([mx, my]);
+      glMap.zoomTo(nextZoom, { around: anchor, duration: 0 });
+    }
 
     function ensureVectorMap() {
       if (glMapReadyPromise) return glMapReadyPromise;
@@ -1545,23 +1595,43 @@
         const pastelStyle = applyPastelVectorStyle(rawStyle);
 
         return new Promise(resolve => {
+          syncMapGlSize();
+          attachMapResizeObserver();
           glMap = new maplibregl.Map({
             container: "map-gl",
             style: pastelStyle,
             center: [0, 20],
             zoom: 12,
-            minZoom: 9.5,
-            maxZoom: 18,
+            minZoom: MAP_CONFIG.minZoom,
+            maxZoom: MAP_CONFIG.maxZoom,
             attributionControl: false,
             dragRotate: false,
             pitchWithRotate: false,
             touchPitch: false,
+            doubleClickZoom: false,
+            scrollZoom: false,
             preserveDrawingBuffer: true
           });
 
-          glMap.on("move", () => {
+          // Zero-lag, zero-overshoot wheel & trackpad-pinch zoom locked to cursor
+          mapGlEl.addEventListener("wheel", evt => {
+            evt.preventDefault();
+            let dy = evt.deltaY;
+            if (evt.deltaMode === 1) dy *= 32;
+            else if (evt.deltaMode === 2) dy *= 300;
+            // Trackpad pinch sends ctrlKey=true with smaller deltaY values
+            const sensitivity = evt.ctrlKey ? 0.012 : 0.0024;
+            const deltaZ = Math.max(-0.85, Math.min(0.85, -dy * sensitivity));
+            zoomAroundClientPoint(deltaZ, evt.clientX, evt.clientY);
+          }, { passive: false });
+
+          glMap.on("dragstart", () => { targetZoom = null; });
+          glMap.on("moveend", () => { targetZoom = null; });
+
+          // Sync SVG pins/flags on "render" (exact WebGL frame, zero 1-frame lag!)
+          glMap.on("render", () => {
             renderScaleBar();
-            renderOverlay(false);
+            updateOverlayPositions();
             updateZoomUi();
           });
 
@@ -1574,7 +1644,10 @@
             if (firstDrop) renderPostcard();
           });
 
-          glMap.on("load", () => resolve(glMap));
+          glMap.on("load", () => {
+            syncMapGlSize();
+            resolve(glMap);
+          });
         });
       })();
       return glMapReadyPromise;
@@ -1583,9 +1656,8 @@
     function llToSvg(lat, lon) {
       if (!glMap) return [W / 2, H / 2];
       const pt = glMap.project([lon, lat]);
-      const rect = mapInner.getBoundingClientRect();
-      const rw = rect.width || W;
-      const rh = rect.height || H;
+      const rw = mapGlSize.w || W;
+      const rh = mapGlSize.h || H;
       return [
         Math.round((pt.x / rw) * W * 10) / 10,
         Math.round((pt.y / rh) * H * 10) / 10
@@ -1594,7 +1666,7 @@
 
     function clientToLL(clientX, clientY) {
       if (!glMap) return [0, 0];
-      const rect = mapInner.getBoundingClientRect();
+      const rect = mapGlEl.getBoundingClientRect();
       const ll = glMap.unproject([clientX - rect.left, clientY - rect.top]);
       return [ll.lat, ll.lng];
     }
@@ -1605,9 +1677,8 @@
       const z = glMap.getZoom();
       const metersPerCssPx = (MAP_CONFIG.earthCircumferenceM * Math.cos((c.lat * Math.PI) / 180))
         / (MAP_CONFIG.vectorTileSizePx * Math.pow(2, z));
-      const rect = mapInner.getBoundingClientRect();
       const cssPxPerKm = 1000 / metersPerCssPx;
-      return cssPxPerKm * (W / (rect.width || W));
+      return cssPxPerKm * (W / (mapGlSize.w || W));
     }
 
     function computeBoundsForPoints(points) {
@@ -1907,8 +1978,8 @@
       return node;
     }
 
+    let lastScaleBarKey = "";
     function renderScaleBar() {
-      mapCompass.innerHTML = "";
       if (!glMap) return;
       const kmPx = pxPerKmNow();
       const niceSteps = [20, 10, 5, 2, 1, 0.5, 0.25, 0.1, 0.05];
@@ -1918,6 +1989,11 @@
         if (px >= 48 && px <= 155) { barKm = s; break; }
       }
       const barPx = Math.max(36, Math.min(165, Math.round(kmPx * barKm)));
+      const key = `${barKm}:${barPx}`;
+      if (key === lastScaleBarKey) return;
+      lastScaleBarKey = key;
+
+      mapCompass.innerHTML = "";
       const bgW = barPx + 74;
       const pill = el("g", { transform: `translate(${W - bgW - 14}, ${H - 50})` }, mapCompass);
       el("rect", {
@@ -1934,6 +2010,22 @@
       el("circle", { cx, cy, r: 11.5, fill: "#FBF6EC", stroke: "#263B40", "stroke-width": 1.7 }, pill);
       el("polygon", { points: `${cx},${cy - 7.5} ${cx + 3.2},${cy} ${cx},${cy + 2} ${cx - 3.2},${cy}`, fill: "#E86F51" }, pill);
       el("polygon", { points: `${cx},${cy + 7.5} ${cx + 3.2},${cy} ${cx},${cy - 2} ${cx - 3.2},${cy}`, fill: "#B8C4C7" }, pill);
+    }
+
+    let activeGuessPinEl = null;
+
+    function updateOverlayPositions() {
+      if (!glMap) return;
+      if (state.phase === "place") {
+        if (state.guessLL && activeGuessPinEl && activeGuessPinEl.isConnected) {
+          const [sx, sy] = llToSvg(state.guessLL[0], state.guessLL[1]);
+          activeGuessPinEl.setAttribute("transform", `translate(${sx}, ${sy})`);
+        }
+        return;
+      }
+      if (state.phase === "reveal" || state.phase === "summary") {
+        renderOverlay(false);
+      }
     }
 
     function drawStickerPin(lat, lon, color = "#E86F51", animate = true, parent = mapOverlay, draggable = false) {
@@ -1978,12 +2070,13 @@
 
     function renderOverlay(animate = true) {
       mapOverlay.innerHTML = "";
+      activeGuessPinEl = null;
       mapGlEl.classList.toggle("locked", state.phase !== "place");
       if (!glMap) return;
 
       if (state.phase === "place") {
         if (state.guessLL) {
-          drawStickerPin(state.guessLL[0], state.guessLL[1], "#E86F51", animate && !state.dragging, mapOverlay, true);
+          activeGuessPinEl = drawStickerPin(state.guessLL[0], state.guessLL[1], "#E86F51", animate && !state.dragging, mapOverlay, true);
           mapHint.textContent = "Click anywhere to move pin · Drag pin to nudge · Scroll to zoom";
         } else {
           mapHint.textContent = "Click anywhere to drop your pin · Drag to pan · Scroll to zoom";
@@ -2818,7 +2911,7 @@
 
       const onMove = e => {
         state.guessLL = clientToLL(e.clientX, e.clientY);
-        renderOverlay(false);
+        updateOverlayPositions();
       };
       const onUp = () => {
         window.removeEventListener("pointermove", onMove);
@@ -2859,17 +2952,18 @@
     zoomInBtn.addEventListener("click", () => {
       if (!glMap) return;
       playSound("click");
-      glMap.zoomIn({ duration: 220 });
+      stepZoom(0.75);
     });
 
     zoomOutBtn.addEventListener("click", () => {
       if (!glMap) return;
       playSound("click");
-      glMap.zoomOut({ duration: 220 });
+      stepZoom(-0.75);
     });
 
     zoomResetBtn.addEventListener("click", () => {
       playSound("click");
+      targetZoom = null;
       resetZoom(true);
     });
 
@@ -2879,9 +2973,9 @@
         return;
       }
       if (evt.target && ["INPUT", "TEXTAREA", "BUTTON"].includes(evt.target.tagName)) return;
-      if (evt.key === "+" || evt.key === "=") { evt.preventDefault(); if (glMap) glMap.zoomIn({ duration: 200 }); return; }
-      if (evt.key === "-" || evt.key === "_") { evt.preventDefault(); if (glMap) glMap.zoomOut({ duration: 200 }); return; }
-      if (evt.key === "0") { evt.preventDefault(); resetZoom(true); return; }
+      if (evt.key === "+" || evt.key === "=") { evt.preventDefault(); stepZoom(0.75); return; }
+      if (evt.key === "-" || evt.key === "_") { evt.preventDefault(); stepZoom(-0.75); return; }
+      if (evt.key === "0") { evt.preventDefault(); targetZoom = null; resetZoom(true); return; }
       if (evt.key === "Enter" || evt.key === " ") {
         if (state.phase === "place" && state.guessLL) { evt.preventDefault(); lockInGuess(); }
         else if (state.phase === "reveal") { evt.preventDefault(); advanceRound(); }
