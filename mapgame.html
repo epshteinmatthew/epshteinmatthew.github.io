@@ -1562,7 +1562,7 @@
       const pool = DAILY_CITIES.length ? DAILY_CITIES : CITIES;
       const dayNum = Math.floor(Date.parse(dateKey + "T00:00:00Z") / 86400000);
       const cycle = Math.floor(dayNum / pool.length);
-      const order = seededShuffle(pool, mulberry32(hashString("lg_daily_cycle_v2_" + cycle)));
+      const order = seededShuffle(pool, mulberry32(hashString("lg_daily_cycle_v3_" + cycle)));
       const baseIdx = ((dayNum % pool.length) + pool.length) % pool.length;
       if (offset === 0) return order[baseIdx];
       // Hash fallback jumps independently so skipping a sparse city never collides with tomorrow's city
