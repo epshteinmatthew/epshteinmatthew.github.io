@@ -716,6 +716,19 @@
       border-radius: 12px;
       border: 1.5px solid rgba(38, 59, 64, 0.22);
       background: #F7F1E3;
+      -webkit-touch-callout: default;
+    }
+
+    .share-hint {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--ink-soft);
+      text-align: center;
+      margin-top: -4px;
+    }
+
+    .share-hint.hidden {
+      display: none;
     }
 
     .share-modal-actions {
@@ -1412,6 +1425,7 @@
         <span class="toggle-pill" aria-hidden="true"></span>
       </div>
       <img class="share-preview-img" id="share-preview-img" alt="LandmarkGuessr score postcard" />
+      <div class="share-hint hidden" id="share-hint">In-app browser blocked clipboard — long-press the image above to copy or save, or tap Download PNG.</div>
       <div class="share-modal-actions">
         <button type="button" class="btn-primary btn-share" id="btn-copy-png">Copy Image</button>
         <button type="button" class="btn-primary btn-next hidden" id="btn-copy-challenge-link">Copy Challenge Link</button>
@@ -2493,6 +2507,7 @@
     const shareModalBackdrop = document.getElementById("share-modal-backdrop");
     const shareChallengeBar = document.getElementById("share-challenge-bar");
     const sharePreviewImg = document.getElementById("share-preview-img");
+    const shareHint = document.getElementById("share-hint");
     const btnCloseShare = document.getElementById("btn-close-share");
     const btnCopyPng = document.getElementById("btn-copy-png");
     const btnCopyChallengeLink = document.getElementById("btn-copy-challenge-link");
@@ -3436,17 +3451,84 @@
       return new Promise(resolve => c.toBlob(resolve, "image/png"));
     }
 
+    function blobToDataUrl(blob) {
+      return new Promise(resolve => {
+        const fr = new FileReader();
+        fr.onloadend = () => resolve(typeof fr.result === "string" ? fr.result : "");
+        fr.onerror = () => resolve("");
+        fr.readAsDataURL(blob);
+      });
+    }
+
+    async function copyTextReliable(text) {
+      try {
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+          await navigator.clipboard.writeText(text);
+          return true;
+        }
+      } catch (_) {}
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.setAttribute("readonly", "");
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        ta.setSelectionRange(0, text.length);
+        const ok = document.execCommand("copy");
+        document.body.removeChild(ta);
+        return ok;
+      } catch (_) {
+        return false;
+      }
+    }
+
+    async function tryNativeShareImage() {
+      if (!currentShareBlob || typeof navigator.share !== "function" || typeof navigator.canShare !== "function") {
+        return "unsupported";
+      }
+      try {
+        const slug = (state.city ? state.city.name : "landmarkguessr").toLowerCase().replace(/[^a-z0-9]+/g, "-");
+        const file = new File([currentShareBlob], `landmarkguessr-${slug}${state.shareAsChallenge ? "-challenge" : ""}.png`, { type: "image/png" });
+        if (!navigator.canShare({ files: [file] })) return "unsupported";
+        await navigator.share({
+          files: [file],
+          title: state.shareAsChallenge ? "LandmarkGuessr Challenge" : "LandmarkGuessr",
+          text: buildShareText()
+        });
+        return "shared";
+      } catch (err) {
+        if (err && err.name === "AbortError") return "cancelled";
+        return "failed";
+      }
+    }
+
     async function copySharePngToClipboard(silent = false) {
       if (!currentShareBlob) return false;
       try {
-        await navigator.clipboard.write([new ClipboardItem({ "image/png": currentShareBlob })]);
+        if (!navigator.clipboard || typeof navigator.clipboard.write !== "function" || typeof ClipboardItem === "undefined") {
+          throw new Error("ClipboardItem unsupported");
+        }
+        // Pass a Promise to ClipboardItem for iOS Safari / WebKit compatibility
+        await navigator.clipboard.write([
+          new ClipboardItem({ "image/png": Promise.resolve(currentShareBlob) })
+        ]);
+        shareHint.classList.add("hidden");
         btnCopyPng.textContent = "Copied PNG!";
         setTimeout(() => { btnCopyPng.textContent = "Copy Image"; }, 1800);
         return true;
       } catch (_) {
         if (!silent) {
-          btnCopyPng.textContent = "Try Download PNG";
-          setTimeout(() => { btnCopyPng.textContent = "Copy Image"; }, 2200);
+          // On mobile browsers where clipboard image write is blocked, fall back to native Share sheet first
+          const nativeRes = await tryNativeShareImage();
+          if (nativeRes === "shared" || nativeRes === "cancelled") {
+            return nativeRes === "shared";
+          }
+          // Restricted in-app WebView (e.g. Discord Android): surface long-press hint + Download PNG
+          shareHint.classList.remove("hidden");
+          btnCopyPng.textContent = "Long-press or Download";
+          setTimeout(() => { btnCopyPng.textContent = "Copy Image"; }, 2400);
         }
         return false;
       }
@@ -3460,7 +3542,8 @@
       shareChallengeBar.setAttribute("aria-checked", chOn ? "true" : "false");
       btnCopyChallengeLink.classList.toggle("hidden", !chOn);
       btnCopyChallengeLink.textContent = "Copy Challenge Link";
-      btnDownloadPng.classList.toggle("hidden", chOn);
+      // Always keep Download PNG visible as a reliable fallback in mobile in-app browsers
+      btnDownloadPng.classList.remove("hidden");
       btnCopyText.textContent = chOn ? "Copy Text + Link" : "Copy Text";
     }
 
@@ -3470,7 +3553,10 @@
       if (currentShareUrl) URL.revokeObjectURL(currentShareUrl);
       currentShareBlob = blob;
       currentShareUrl = URL.createObjectURL(blob);
-      sharePreviewImg.src = currentShareUrl;
+      // Use a data URL on <img> so long-pressing "Save / Copy Image" works reliably in mobile WebViews
+      const dataUrl = await blobToDataUrl(blob);
+      sharePreviewImg.src = dataUrl || currentShareUrl;
+      shareHint.classList.add("hidden");
       btnCopyPng.textContent = "Copy Image";
 
       let canNative = false;
@@ -3527,14 +3613,12 @@
     shareModalBackdrop.addEventListener("click", evt => {
       if (evt.target === shareModalBackdrop) closeShareModal();
     });
-    btnCopyPng.addEventListener("click", () => { playSound("click"); copySharePngToClipboard(); });
+    btnCopyPng.addEventListener("click", () => { playSound("click"); copySharePngToClipboard(false); });
     btnCopyChallengeLink.addEventListener("click", async () => {
       playSound("click");
-      try {
-        await navigator.clipboard.writeText(buildChallengeUrlForCurrentRound());
-        btnCopyChallengeLink.textContent = "Copied Link!";
-        setTimeout(() => { btnCopyChallengeLink.textContent = "Copy Challenge Link"; }, 1800);
-      } catch (_) {}
+      const ok = await copyTextReliable(buildChallengeUrlForCurrentRound());
+      btnCopyChallengeLink.textContent = ok ? "Copied Link!" : "Copy Failed";
+      setTimeout(() => { btnCopyChallengeLink.textContent = "Copy Challenge Link"; }, 1800);
     });
     btnDownloadPng.addEventListener("click", () => {
       if (!currentShareUrl) return;
@@ -3546,26 +3630,15 @@
       a.click();
     });
     btnNativeShare.addEventListener("click", async () => {
-      if (!currentShareBlob || typeof navigator.share !== "function") return;
       playSound("click");
-      try {
-        const slug = (state.city ? state.city.name : "landmarkguessr").toLowerCase().replace(/[^a-z0-9]+/g, "-");
-        const file = new File([currentShareBlob], `landmarkguessr-${slug}.png`, { type: "image/png" });
-        await navigator.share({
-          files: [file],
-          title: state.shareAsChallenge ? "LandmarkGuessr Challenge" : "LandmarkGuessr",
-          text: buildShareText()
-        });
-      } catch (_) {}
+      await tryNativeShareImage();
     });
     btnCopyText.addEventListener("click", async () => {
       playSound("click");
       const origLabel = state.shareAsChallenge ? "Copy Text + Link" : "Copy Text";
-      try {
-        await navigator.clipboard.writeText(buildShareText());
-        btnCopyText.textContent = "Copied!";
-        setTimeout(() => { btnCopyText.textContent = origLabel; }, 1800);
-      } catch (_) {}
+      const ok = await copyTextReliable(buildShareText());
+      btnCopyText.textContent = ok ? "Copied!" : "Copy Failed";
+      setTimeout(() => { btnCopyText.textContent = origLabel; }, 1800);
     });
 
     // =========================================================================
