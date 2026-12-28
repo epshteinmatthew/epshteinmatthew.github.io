@@ -1563,8 +1563,11 @@
       const dayNum = Math.floor(Date.parse(dateKey + "T00:00:00Z") / 86400000);
       const cycle = Math.floor(dayNum / pool.length);
       const order = seededShuffle(pool, mulberry32(hashString("lg_daily_cycle_v2_" + cycle)));
-      const idx = (((dayNum + offset) % pool.length) + pool.length) % pool.length;
-      return order[idx];
+      const baseIdx = ((dayNum % pool.length) + pool.length) % pool.length;
+      if (offset === 0) return order[baseIdx];
+      // Hash fallback jumps independently so skipping a sparse city never collides with tomorrow's city
+      const jump = 17 + (hashString(`lg_daily_fb_v1_${dateKey}_${offset}`) % Math.max(1, pool.length - 34));
+      return order[(baseIdx + jump) % pool.length];
     }
 
     // Rendezvous (HRW) hashing: each landmark gets an independent score from
