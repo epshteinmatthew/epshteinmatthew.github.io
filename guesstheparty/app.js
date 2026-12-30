@@ -74,6 +74,8 @@
   const elPhotoA = document.getElementById('photo-a');
   const elPhotoB = document.getElementById('photo-b');
   const elPhotoLoader = document.getElementById('photo-loader');
+  const elPhotoLoaderText = document.getElementById('photo-loader-text');
+  const elBtnLoaderSkip = document.getElementById('btn-loader-skip');
   const elReveal = document.getElementById('reveal');
   const elRevealName = document.getElementById('reveal-name');
   const elRevealHe = document.getElementById('reveal-he');
@@ -82,6 +84,7 @@
   const elRevealKnesset = document.getElementById('reveal-knesset');
   const elRevealDesc = document.getElementById('reveal-desc');
   const elRevealWiki = document.getElementById('reveal-wiki');
+  const elBtnRevealNext = document.getElementById('btn-reveal-next');
   const elButtons = document.getElementById('party-buttons');
   const elCountdown = document.getElementById('countdown');
   const elDailyResult = document.getElementById('daily-result');
@@ -126,9 +129,11 @@
   let currentLoadToken = 0;
   let loadTimeoutTimer = null;
   let loadSpinnerTimer = null;
+  let retryTimer = null;
   const preloadedUrls = new Set();
   const readyUrls = new Set();
   let locked = false;
+  let lockedAt = 0;
   let advanceTimer = null;
   let seenEndlessIds = new Set();
   let endlessQueue = [];
@@ -461,34 +466,48 @@
     }
   }
 
+  function createHistoryLi(item) {
+    const guessedParty = getPartyObj(item.era, item.guessed);
+    const sub = item.ok
+      ? `${item.partyLabel} · ${item.knesset}`
+      : `${item.partyLabel} (${item.knesset}) · you guessed ${guessedParty ? guessedParty.label : item.guessed}`;
+    const li = document.createElement('li');
+    li.className = 'history-item';
+    li.innerHTML = `
+      <img class="history-thumb" src="${item.img}" alt="${escapeHtml(item.name)}" loading="lazy" referrerpolicy="no-referrer">
+      <div class="history-info">
+        <div class="history-name-line">
+          <a class="history-name" href="${item.wiki}" target="_blank" rel="noopener noreferrer">${escapeHtml(item.name)}</a>
+          ${item.he ? `<span class="history-he" dir="rtl" lang="he">${escapeHtml(item.he)}</span>` : ''}
+        </div>
+        <div class="history-sub">${escapeHtml(sub)}</div>
+      </div>
+      <span class="history-badge ${item.ok ? 'y' : 'n'}" aria-label="${item.ok ? 'Correct' : 'Wrong'}">${item.ok ? '✓' : '✕'}</span>
+    `;
+    return li;
+  }
+
+  function prependHistoryItem(item) {
+    elHistorySection.classList.remove('hidden');
+    elHistoryCount.textContent = `${state.history.length} shown`;
+    elHistoryList.prepend(createHistoryLi(item));
+    while (elHistoryList.children.length > 40) {
+      elHistoryList.lastElementChild.remove();
+    }
+  }
+
   function renderHistory() {
     if (!state.history.length) {
       elHistorySection.classList.add('hidden');
+      elHistoryList.innerHTML = '';
       return;
     }
     elHistorySection.classList.remove('hidden');
     elHistoryCount.textContent = `${state.history.length} shown`;
-    elHistoryList.innerHTML = state.history
-      .map((item) => {
-        const guessedParty = getPartyObj(item.era, item.guessed);
-        const sub = item.ok
-          ? `${item.partyLabel} · ${item.knesset}`
-          : `${item.partyLabel} (${item.knesset}) · you guessed ${guessedParty ? guessedParty.label : item.guessed}`;
-        return `
-        <li class="history-item">
-          <img class="history-thumb" src="${item.img}" alt="${escapeHtml(item.name)}" loading="lazy" referrerpolicy="no-referrer">
-          <div class="history-info">
-            <div class="history-name-line">
-              <a class="history-name" href="${item.wiki}" target="_blank" rel="noopener noreferrer">${escapeHtml(item.name)}</a>
-              ${item.he ? `<span class="history-he" dir="rtl" lang="he">${escapeHtml(item.he)}</span>` : ''}
-            </div>
-            <div class="history-sub">${escapeHtml(sub)}</div>
-          </div>
-          <span class="history-badge ${item.ok ? 'y' : 'n'}" aria-label="${item.ok ? 'Correct' : 'Wrong'}">${item.ok ? '✓' : '✕'}</span>
-        </li>
-      `;
-      })
-      .join('');
+    elHistoryList.innerHTML = '';
+    const frag = document.createDocumentFragment();
+    state.history.forEach((item) => frag.appendChild(createHistoryLi(item)));
+    elHistoryList.appendChild(frag);
   }
 
   function escapeHtml(str) {
@@ -588,14 +607,17 @@
     if (!mk) return;
     clearTimeout(loadTimeoutTimer);
     clearTimeout(loadSpinnerTimer);
+    clearTimeout(retryTimer);
     loadTimeoutTimer = null;
     loadSpinnerTimer = null;
+    retryTimer = null;
 
     const token = ++currentLoadToken;
     let settled = false;
 
     currentMK = mk;
     locked = false;
+    lockedAt = 0;
     renderButtonsForEra(mk.era);
     resetButtonsUI();
 
@@ -603,7 +625,6 @@
     const nextImg = nextIdx === 0 ? elPhotoA : elPhotoB;
     const prevImg = activePhotoIdx === 0 ? elPhotoA : elPhotoB;
 
-    // Detach any old handlers from both image elements first
     elPhotoA.onload = null;
     elPhotoA.onerror = null;
     elPhotoB.onload = null;
@@ -614,14 +635,17 @@
       settled = true;
       clearTimeout(loadTimeoutTimer);
       clearTimeout(loadSpinnerTimer);
+      clearTimeout(retryTimer);
       loadTimeoutTimer = null;
       loadSpinnerTimer = null;
+      retryTimer = null;
       readyUrls.add(mk.img);
       elPhotoLoader.classList.add('hidden');
+      elBtnLoaderSkip.classList.add('hidden');
       nextImg.classList.add('active');
       prevImg.classList.remove('active');
       activePhotoIdx = nextIdx;
-      preloadImages(getUpcomingPreview(2));
+      preloadImages(getUpcomingPreview(1));
     };
 
     const failLoad = () => {
@@ -631,31 +655,38 @@
       clearTimeout(loadSpinnerTimer);
       loadTimeoutTimer = null;
       loadSpinnerTimer = null;
-      if (retries < 12) {
+
+      // Exponential backoff (never rapid-fire 429s, never permanently give up!)
+      const backoffMs = Math.min(3500, 450 * Math.pow(1.6, Math.min(retries, 5)));
+      prevImg.classList.remove('active');
+      elPhotoLoaderText.textContent =
+        retries >= 1 ? 'Photos are slow right now — retrying…' : 'Loading next MK…';
+      elBtnLoaderSkip.classList.remove('hidden');
+      elPhotoLoader.classList.remove('hidden');
+
+      retryTimer = setTimeout(() => {
+        if (token !== currentLoadToken) return;
         const fallback = pickNextEndlessMK();
-        if (fallback && fallback.id !== mk.id) {
+        if (fallback) {
           loadMK(fallback, retries + 1);
-          return;
         }
-      }
-      elPhotoLoader.classList.add('hidden');
-      showToast('Photo failed to load — tap a party or refresh');
+      }, backoffMs);
     };
 
-    // If image takes >220ms, show subtle loader so the old face never looks frozen
     if (!readyUrls.has(mk.img)) {
       loadSpinnerTimer = setTimeout(() => {
         if (!settled && token === currentLoadToken) {
           prevImg.classList.remove('active');
+          elPhotoLoaderText.textContent = 'Loading next MK…';
+          elBtnLoaderSkip.classList.toggle('hidden', retries === 0);
           elPhotoLoader.classList.remove('hidden');
         }
       }, 220);
     }
 
-    // Hard 5s timeout so a stalled Wikimedia request can never freeze the game
     loadTimeoutTimer = setTimeout(() => {
       failLoad();
-    }, 5000);
+    }, 4500);
 
     nextImg.onload = finishLoad;
     nextImg.onerror = failLoad;
@@ -670,6 +701,8 @@
   function advanceToNext() {
     clearTimeout(advanceTimer);
     advanceTimer = null;
+    locked = false;
+    lockedAt = 0;
 
     try {
       if (state.dailyResults.length === DAILY_COUNT && !state.dailyDismissed) {
@@ -687,8 +720,8 @@
         loadMK(pickNextEndlessMK());
       }
     } catch {
-      // Fallback recovery so advance can never get wedged
       locked = false;
+      lockedAt = 0;
       loadMK(pickNextEndlessMK());
     }
   }
@@ -696,6 +729,11 @@
   function handleGuess(guessedPartyId) {
     if (locked || !currentMK) return;
     locked = true;
+    lockedAt = Date.now();
+
+    // Always arm advanceTimer immediately so nothing below can prevent auto-advance
+    clearTimeout(advanceTimer);
+    advanceTimer = setTimeout(advanceToNext, ADVANCE_MS);
 
     const eraId = currentMK.era;
     const actualPartyId = currentMK.party;
@@ -739,7 +777,7 @@
       }
     }
 
-    state.history.unshift({
+    const histItem = {
       id: currentMK.id,
       era: eraId,
       name: currentMK.name,
@@ -751,7 +789,8 @@
       img: currentMK.img,
       wiki: currentMK.wiki,
       ok,
-    });
+    };
+    state.history.unshift(histItem);
     if (state.history.length > 40) {
       state.history = state.history.slice(0, 40);
     }
@@ -787,15 +826,12 @@
     renderDailyBar(true);
     renderEndlessBar();
     renderWrappedButton();
-    renderHistory();
+    prependHistoryItem(histItem);
 
     elCountdown.style.setProperty('--countdown-ms', `${ADVANCE_MS}ms`);
     elCountdown.classList.remove('run');
     void elCountdown.offsetWidth;
     elCountdown.classList.add('run');
-
-    clearTimeout(advanceTimer);
-    advanceTimer = setTimeout(advanceToNext, ADVANCE_MS);
   }
 
   function openStatsModal() {
@@ -918,9 +954,13 @@
     clearTimeout(advanceTimer);
     clearTimeout(loadTimeoutTimer);
     clearTimeout(loadSpinnerTimer);
+    clearTimeout(retryTimer);
     advanceTimer = null;
     loadTimeoutTimer = null;
     loadSpinnerTimer = null;
+    retryTimer = null;
+    locked = false;
+    lockedAt = 0;
     state = defaultState();
     saveState();
     seenEndlessIds.clear();
@@ -956,12 +996,43 @@
       loadMK(pickNextEndlessMK());
     });
 
+    elBtnRevealNext.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (locked) advanceToNext();
+    });
+
+    elBtnLoaderSkip.addEventListener('click', (e) => {
+      e.stopPropagation();
+      loadMK(pickNextEndlessMK(), 0);
+    });
+
     elPhotoWrap.addEventListener('click', (e) => {
-      if (e.target.closest('a')) return;
+      if (e.target.closest('a') || e.target.closest('button')) return;
       if (locked) {
         advanceToNext();
       }
     });
+
+    // Redundant trigger #2: CSS countdown bar completion
+    elCountdown.addEventListener('animationend', () => {
+      if (locked && lockedAt > 0 && Date.now() - lockedAt >= ADVANCE_MS - 200) {
+        advanceToNext();
+      }
+    });
+
+    // Redundant trigger #3: Tab return after backgrounding (mobile Safari/Chrome timer throttling)
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && locked && lockedAt > 0 && Date.now() - lockedAt >= ADVANCE_MS) {
+        advanceToNext();
+      }
+    });
+
+    // Redundant trigger #4: Watchdog guarantees locked state can NEVER get stuck
+    setInterval(() => {
+      if (locked && lockedAt > 0 && Date.now() - lockedAt > ADVANCE_MS + 350) {
+        advanceToNext();
+      }
+    }, 400);
 
     elWrBtn.addEventListener('click', openStatsModal);
     elBtnCloseStats.addEventListener('click', () => elStatsModal.classList.add('hidden'));

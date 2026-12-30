@@ -462,19 +462,53 @@ button {
   white-space: nowrap;
 }
 
-.reveal-wiki {
+.reveal-links {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-shrink: 0;
+}
+
+.reveal-wiki,
+.reveal-next {
   flex-shrink: 0;
   color: #ffffff;
-  font-weight: 600;
+  font-weight: 700;
+  font-size: 0.76rem;
   text-decoration: none;
-  padding: 0.16rem 0.48rem;
+  border: none;
+  padding: 0.2rem 0.52rem;
   border-radius: 6px;
-  background: rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.18);
   transition: background 0.15s ease;
 }
 
+.reveal-next {
+  background: rgba(255, 255, 255, 0.92);
+  color: #0a0a0a;
+}
+
 .reveal-wiki:hover {
-  background: rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.3);
+}
+
+.reveal-next:hover {
+  background: #ffffff;
+}
+
+.loader-skip {
+  margin-top: 0.25rem;
+  background: var(--card);
+  border: 1px solid #cfd0d8;
+  border-radius: 999px;
+  padding: 0.34rem 0.85rem;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.loader-skip:hover {
+  background: #fafafa;
 }
 
 /* Party Buttons */
