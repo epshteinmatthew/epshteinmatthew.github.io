@@ -9,7 +9,7 @@
   <meta property="og:description" content="Can you tell an Israeli MK's party from their face? Same 10 faces for everyone each day.">
   <meta property="og:type" content="website">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🇮🇱</text></svg>">
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=3">
 </head>
 <body>
   <header class="topbar" id="topbar">
@@ -20,12 +20,6 @@
           <span class="brand-title">Guess the Party</span>
           <span class="brand-tag">Israel</span>
         </div>
-        <select class="era-select" id="era-select" aria-label="Filter by Knesset era">
-          <option value="all">All Eras</option>
-          <option value="modern">Modern (2013–2026)</option>
-          <option value="post77">1977–2013</option>
-          <option value="founding">1949–1977</option>
-        </select>
         <button type="button" class="nav-pill" id="btn-how" aria-haspopup="dialog">
           How to play
         </button>
@@ -67,7 +61,7 @@
     <!-- Main Game Card -->
     <section class="card" id="game-card" aria-label="Candidate card">
       <div class="photo-wrap" id="photo-wrap" title="Click during reveal to skip to next MK">
-        <img id="photo-a" class="photo active" alt="Israeli Knesset member portrait" decoding="async" referrerpolicy="no-referrer">
+        <img id="photo-a" class="photo" alt="Israeli Knesset member portrait" decoding="async" referrerpolicy="no-referrer">
         <img id="photo-b" class="photo" alt="" aria-hidden="true" decoding="async" referrerpolicy="no-referrer">
 
         <div class="photo-loader" id="photo-loader" aria-live="polite">
@@ -93,11 +87,6 @@
             <a class="reveal-wiki" id="reveal-wiki" href="#" target="_blank" rel="noopener noreferrer">Wikipedia ↗</a>
           </div>
         </div>
-      </div>
-
-      <div class="era-strip" id="era-strip" aria-live="polite">
-        <span class="era-badge" id="era-badge">Modern Era · 2013–2026</span>
-        <span class="era-hint" id="era-hint">19th–25th Knesset</span>
       </div>
 
       <div class="buttons" id="party-buttons" role="group" aria-label="Choose a political party">
@@ -198,12 +187,12 @@
       <div class="modal-body how-body">
         <p>You'll see a real portrait of an Israeli Member of Knesset from the <strong>1st–25th Knesset (1949–2026)</strong>. Party choices dynamically adapt to each MK's political era.</p>
         <div class="era-legends" id="party-legend"></div>
-        <p class="how-note"><strong>Today's Ten:</strong> Everyone gets the same 10 faces across all eras each day (resets at midnight Israel time). Use the era dropdown in the header to focus endless mode on a single era.</p>
+        <p class="how-note"><strong>Today's Ten:</strong> Everyone gets the same 10 faces spanning all 25 Knessets each day (resets at midnight Israel time). Finish Today's Ten to keep playing endless mode.</p>
         <p class="how-note"><strong>Shortcuts:</strong> Press <kbd>1</kbd>–<kbd>6</kbd> to guess, or tap the photo / press <kbd>Space</kbd> during the reveal to advance immediately.</p>
       </div>
     </div>
   </div>
 
-  <script src="app.js" defer></script>
+  <script src="app.js?v=3" defer></script>
 </body>
 </html>
