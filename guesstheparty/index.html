@@ -9,7 +9,7 @@
   <meta property="og:description" content="Can you tell an Israeli MK's party from their face? Same 10 faces for everyone each day.">
   <meta property="og:type" content="website">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🇮🇱</text></svg>">
-  <link rel="stylesheet" href="style.css?v=5">
+  <link rel="stylesheet" href="style.css?v=6">
 </head>
 <body>
   <header class="topbar" id="topbar">
@@ -66,7 +66,8 @@
 
         <div class="photo-loader" id="photo-loader" aria-live="polite">
           <span class="spinner" aria-hidden="true"></span>
-          <span>Loading MKs…</span>
+          <span id="photo-loader-text">Loading MKs…</span>
+          <button type="button" class="loader-skip hidden" id="btn-loader-skip">Skip face →</button>
         </div>
 
         <div class="reveal" id="reveal" aria-live="polite">
@@ -84,7 +85,10 @@
           </div>
           <div class="reveal-extra">
             <span class="reveal-desc" id="reveal-desc"></span>
-            <a class="reveal-wiki" id="reveal-wiki" href="#" target="_blank" rel="noopener noreferrer">Wikipedia ↗</a>
+            <div class="reveal-links">
+              <a class="reveal-wiki" id="reveal-wiki" href="#" target="_blank" rel="noopener noreferrer">Wiki ↗</a>
+              <button type="button" class="reveal-next" id="btn-reveal-next">Next →</button>
+            </div>
           </div>
         </div>
       </div>
@@ -193,6 +197,6 @@
     </div>
   </div>
 
-  <script src="app.js?v=5" defer></script>
+  <script src="app.js?v=6" defer></script>
 </body>
 </html>
