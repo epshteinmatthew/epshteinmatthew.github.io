@@ -20,6 +20,12 @@
           <span class="brand-title">Guess the Party</span>
           <span class="brand-tag">Israel</span>
         </div>
+        <select class="era-select" id="era-select" aria-label="Filter by Knesset era">
+          <option value="all">All Eras</option>
+          <option value="modern">Modern (2013–2026)</option>
+          <option value="post77">1977–2013</option>
+          <option value="founding">1949–1977</option>
+        </select>
         <button type="button" class="nav-pill" id="btn-how" aria-haspopup="dialog">
           How to play
         </button>
@@ -89,8 +95,13 @@
         </div>
       </div>
 
+      <div class="era-strip" id="era-strip" aria-live="polite">
+        <span class="era-badge" id="era-badge">Modern Era · 2013–2026</span>
+        <span class="era-hint" id="era-hint">19th–25th Knesset</span>
+      </div>
+
       <div class="buttons" id="party-buttons" role="group" aria-label="Choose a political party">
-        <!-- Buttons injected by app.js -->
+        <!-- Buttons injected dynamically by era in app.js -->
       </div>
 
       <div class="countdown-track" aria-hidden="true">
@@ -147,7 +158,7 @@
     </section>
 
     <footer class="footer">
-      <p>Can you tell an Israeli MK's party from their face? <span id="pool-size">231</span> Knesset members (20th–25th Knesset).</p>
+      <p>Can you tell an Israeli MK's party from their face? <span id="pool-size">1,041</span> Knesset members (1st–25th Knesset, 1949–2026).</p>
       <p class="footer-meta">
         Keys <kbd>1</kbd>–<kbd>6</kbd> to guess · <kbd>Space</kbd> to skip · Portraits via <a href="https://commons.wikimedia.org/" target="_blank" rel="noopener noreferrer">Wikimedia Commons</a> · Inspired by <a href="https://guesstheparty.co.uk/" target="_blank" rel="noopener noreferrer">guesstheparty.co.uk</a>
       </p>
@@ -185,9 +196,9 @@
         <button type="button" class="modal-close" id="btn-close-how" aria-label="Close">✕</button>
       </div>
       <div class="modal-body how-body">
-        <p>You'll see a real portrait of an Israeli Member of Knesset (from the 20th–25th Knesset). Guess which political party or bloc they belong to.</p>
-        <ul class="party-legend" id="party-legend"></ul>
-        <p class="how-note"><strong>Today's Ten:</strong> Everyone gets the same 10 balanced faces each day (resets at midnight Israel time). Finish Today's Ten to unlock endless mode.</p>
+        <p>You'll see a real portrait of an Israeli Member of Knesset from the <strong>1st–25th Knesset (1949–2026)</strong>. Party choices dynamically adapt to each MK's political era.</p>
+        <div class="era-legends" id="party-legend"></div>
+        <p class="how-note"><strong>Today's Ten:</strong> Everyone gets the same 10 faces across all eras each day (resets at midnight Israel time). Use the era dropdown in the header to focus endless mode on a single era.</p>
         <p class="how-note"><strong>Shortcuts:</strong> Press <kbd>1</kbd>–<kbd>6</kbd> to guess, or tap the photo / press <kbd>Space</kbd> during the reveal to advance immediately.</p>
       </div>
     </div>
