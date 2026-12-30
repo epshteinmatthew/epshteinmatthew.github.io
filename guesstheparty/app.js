@@ -945,7 +945,7 @@
     renderHeader();
 
     try {
-      const resp = await fetch('data/mks.json?v=3');
+      const resp = await fetch('data/mks.json?v=4');
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
       allMKs = await resp.json();
     } catch {
