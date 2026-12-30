@@ -123,6 +123,11 @@
   let currentMK = null;
   let renderedEraId = null;
   let activePhotoIdx = 0;
+  let currentLoadToken = 0;
+  let loadTimeoutTimer = null;
+  let loadSpinnerTimer = null;
+  const preloadedUrls = new Set();
+  const readyUrls = new Set();
   let locked = false;
   let advanceTimer = null;
   let seenEndlessIds = new Set();
@@ -352,9 +357,11 @@
 
   function preloadImages(mks) {
     mks.forEach((mk) => {
-      if (!mk || !mk.img) return;
+      if (!mk || !mk.img || preloadedUrls.has(mk.img)) return;
+      preloadedUrls.add(mk.img);
       const img = new Image();
       img.referrerPolicy = 'no-referrer';
+      img.onload = () => readyUrls.add(mk.img);
       img.src = mk.img;
     });
   }
@@ -579,6 +586,14 @@
 
   function loadMK(mk, retries = 0) {
     if (!mk) return;
+    clearTimeout(loadTimeoutTimer);
+    clearTimeout(loadSpinnerTimer);
+    loadTimeoutTimer = null;
+    loadSpinnerTimer = null;
+
+    const token = ++currentLoadToken;
+    let settled = false;
+
     currentMK = mk;
     locked = false;
     renderButtonsForEra(mk.era);
@@ -588,16 +603,35 @@
     const nextImg = nextIdx === 0 ? elPhotoA : elPhotoB;
     const prevImg = activePhotoIdx === 0 ? elPhotoA : elPhotoB;
 
-    const onLoad = () => {
+    // Detach any old handlers from both image elements first
+    elPhotoA.onload = null;
+    elPhotoA.onerror = null;
+    elPhotoB.onload = null;
+    elPhotoB.onerror = null;
+
+    const finishLoad = () => {
+      if (settled || token !== currentLoadToken) return;
+      settled = true;
+      clearTimeout(loadTimeoutTimer);
+      clearTimeout(loadSpinnerTimer);
+      loadTimeoutTimer = null;
+      loadSpinnerTimer = null;
+      readyUrls.add(mk.img);
       elPhotoLoader.classList.add('hidden');
       nextImg.classList.add('active');
       prevImg.classList.remove('active');
       activePhotoIdx = nextIdx;
-      preloadImages(getUpcomingPreview(3));
+      preloadImages(getUpcomingPreview(2));
     };
 
-    const onError = () => {
-      if (retries < 5) {
+    const failLoad = () => {
+      if (settled || token !== currentLoadToken) return;
+      settled = true;
+      clearTimeout(loadTimeoutTimer);
+      clearTimeout(loadSpinnerTimer);
+      loadTimeoutTimer = null;
+      loadSpinnerTimer = null;
+      if (retries < 12) {
         const fallback = pickNextEndlessMK();
         if (fallback && fallback.id !== mk.id) {
           loadMK(fallback, retries + 1);
@@ -605,15 +639,31 @@
         }
       }
       elPhotoLoader.classList.add('hidden');
+      showToast('Photo failed to load — tap a party or refresh');
     };
 
-    nextImg.onload = onLoad;
-    nextImg.onerror = onError;
+    // If image takes >220ms, show subtle loader so the old face never looks frozen
+    if (!readyUrls.has(mk.img)) {
+      loadSpinnerTimer = setTimeout(() => {
+        if (!settled && token === currentLoadToken) {
+          prevImg.classList.remove('active');
+          elPhotoLoader.classList.remove('hidden');
+        }
+      }, 220);
+    }
+
+    // Hard 5s timeout so a stalled Wikimedia request can never freeze the game
+    loadTimeoutTimer = setTimeout(() => {
+      failLoad();
+    }, 5000);
+
+    nextImg.onload = finishLoad;
+    nextImg.onerror = failLoad;
     nextImg.alt = 'Israeli Knesset member portrait';
     nextImg.src = mk.img;
 
     if (nextImg.complete && nextImg.naturalWidth > 0) {
-      onLoad();
+      finishLoad();
     }
   }
 
@@ -621,18 +671,24 @@
     clearTimeout(advanceTimer);
     advanceTimer = null;
 
-    if (state.dailyResults.length === DAILY_COUNT && !state.dailyDismissed) {
-      showDailyResult();
-      return;
-    }
+    try {
+      if (state.dailyResults.length === DAILY_COUNT && !state.dailyDismissed) {
+        showDailyResult();
+        return;
+      }
 
-    if (isDailyActive()) {
-      const nextDaily = dailyList[state.dailyResults.length];
-      renderDailyBar(false);
-      loadMK(nextDaily);
-    } else {
-      renderDailyBar(false);
-      renderEndlessBar();
+      if (isDailyActive()) {
+        const nextDaily = dailyList[state.dailyResults.length] || pickNextEndlessMK();
+        renderDailyBar(false);
+        loadMK(nextDaily);
+      } else {
+        renderDailyBar(false);
+        renderEndlessBar();
+        loadMK(pickNextEndlessMK());
+      }
+    } catch {
+      // Fallback recovery so advance can never get wedged
+      locked = false;
       loadMK(pickNextEndlessMK());
     }
   }
@@ -860,7 +916,11 @@
 
   function handleReset() {
     clearTimeout(advanceTimer);
+    clearTimeout(loadTimeoutTimer);
+    clearTimeout(loadSpinnerTimer);
     advanceTimer = null;
+    loadTimeoutTimer = null;
+    loadSpinnerTimer = null;
     state = defaultState();
     saveState();
     seenEndlessIds.clear();
@@ -898,7 +958,7 @@
 
     elPhotoWrap.addEventListener('click', (e) => {
       if (e.target.closest('a')) return;
-      if (locked && advanceTimer) {
+      if (locked) {
         advanceToNext();
       }
     });
@@ -931,7 +991,7 @@
         const idx = Number(e.key) - 1;
         if (idx >= 0 && idx < eraParties.length && !locked) {
           handleGuess(eraParties[idx].id);
-        } else if ((e.key === ' ' || e.key === 'Enter') && locked && advanceTimer) {
+        } else if ((e.key === ' ' || e.key === 'Enter') && locked) {
           e.preventDefault();
           advanceToNext();
         }
