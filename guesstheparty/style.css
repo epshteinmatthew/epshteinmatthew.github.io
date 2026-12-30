@@ -337,6 +337,12 @@ button {
   opacity: 1;
 }
 
+.photo:not([src]),
+.photo[src=""] {
+  visibility: hidden;
+  opacity: 0;
+}
+
 .photo-loader {
   position: absolute;
   inset: 0;
@@ -471,33 +477,12 @@ button {
   background: rgba(255, 255, 255, 0.28);
 }
 
-/* Era Strip inside Game Card */
-.era-strip {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-  padding: 0.55rem 0.85rem 0.1rem;
-  font-size: 0.76rem;
-}
-
-.era-badge {
-  font-weight: 700;
-  color: var(--ink);
-  letter-spacing: -0.01em;
-}
-
-.era-hint {
-  font-weight: 600;
-  color: var(--muted);
-}
-
 /* Party Buttons */
 .buttons {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 0.5rem;
-  padding: 0.55rem 0.75rem 0.75rem;
+  padding: 0.72rem;
 }
 
 .party-btn {

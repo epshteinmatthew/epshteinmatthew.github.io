@@ -57,10 +57,9 @@
   const DAILY_COUNT = 10;
   const UNLOCK_THRESHOLD = 20;
   const ADVANCE_MS = 1800;
-  const STORAGE_KEY = 'gtp_israel_v2';
+  const STORAGE_KEY = 'gtp_israel_v3';
 
   // DOM references
-  const elEraSelect = document.getElementById('era-select');
   const elScore = document.getElementById('stat-score');
   const elStreak = document.getElementById('stat-streak');
   const elBest = document.getElementById('stat-best');
@@ -83,8 +82,6 @@
   const elRevealKnesset = document.getElementById('reveal-knesset');
   const elRevealDesc = document.getElementById('reveal-desc');
   const elRevealWiki = document.getElementById('reveal-wiki');
-  const elEraBadge = document.getElementById('era-badge');
-  const elEraHint = document.getElementById('era-hint');
   const elButtons = document.getElementById('party-buttons');
   const elCountdown = document.getElementById('countdown');
   const elDailyResult = document.getElementById('daily-result');
@@ -120,7 +117,7 @@
 
   // App state
   let allMKs = [];
-  let mksByEraParty = {}; // { era: { party: [mk, ...] } }
+  let mksByEraParty = {};
   let todayKey = getIsraelDateKey();
   let dailyList = [];
   let currentMK = null;
@@ -130,6 +127,7 @@
   let advanceTimer = null;
   let seenEndlessIds = new Set();
   let endlessQueue = [];
+  let lastQueuedEra = null;
   let toastTimer = null;
   let state = loadState();
 
@@ -186,13 +184,22 @@
   }
 
   function buildDailyTen(dateKey) {
-    const rng = mulberry32(hashString(`gtp-il-all-${dateKey}`));
-    // Balanced mix across all 3 eras: 4 Modern, 3 Post-1977, 3 Founding
-    const eraSlots = [
-      'modern', 'modern', 'modern', 'modern',
-      'post77', 'post77', 'post77',
-      'founding', 'founding', 'founding',
-    ];
+    const rng = mulberry32(hashString(`gtp-il-v3-${dateKey}`));
+    // Interleave eras in triplets so every 3 faces span Founding, Post-1977, and Modern
+    // Total: 3 Founding, 4 Post-1977, 3 Modern (70% pre-2013, 30% Modern)
+    const eraSlots = [];
+    let prevEra = null;
+    for (let round = 0; round < 3; round++) {
+      let triplet = seededShuffle(['founding', 'post77', 'modern'], rng);
+      if (triplet[0] === prevEra) {
+        [triplet[0], triplet[1]] = [triplet[1], triplet[0]];
+      }
+      eraSlots.push(...triplet);
+      prevEra = triplet[triplet.length - 1];
+    }
+    // 10th slot: post77 (or founding if prevEra was post77)
+    eraSlots.push(prevEra === 'post77' ? 'founding' : 'post77');
+
     const chosen = [];
     const usedIds = new Set();
     const usedPartiesByEra = { modern: new Set(), post77: new Set(), founding: new Set() };
@@ -208,7 +215,7 @@
       usedIds.add(pick.id);
       chosen.push(pick);
     }
-    return seededShuffle(chosen, rng);
+    return chosen;
   }
 
   function defaultState() {
@@ -217,15 +224,14 @@
       total: 0,
       streak: 0,
       best: 0,
-      eraFilter: 'all',
       dailyDate: todayKey,
       dailyResults: [],
       dailyDismissed: false,
       endlessRecent: [],
       history: [],
-      perEra: {},       // { eraId: { right, total } }
-      perEraParty: {},  // { "eraId:partyId": { right, total } }
-      confusions: {},   // { "eraId:actual->guessed": count }
+      perEra: {},
+      perEraParty: {},
+      confusions: {},
     };
   }
 
@@ -285,9 +291,6 @@
 
   function renderButtonsForEra(eraId) {
     const era = ERAS[eraId] || ERAS.modern;
-    elEraBadge.textContent = `${era.name} · ${era.years}`;
-    elEraHint.textContent = era.knessets;
-
     if (renderedEraId === era.id) return;
     renderedEraId = era.id;
 
@@ -310,34 +313,39 @@
   }
 
   function isDailyActive() {
-    return state.eraFilter === 'all' && state.dailyResults.length < DAILY_COUNT;
+    return state.dailyResults.length < DAILY_COUNT;
+  }
+
+  function pickMKFromEra(eraId) {
+    const partyIds = ERAS[eraId].parties.map((p) => p.id);
+    const pid = partyIds[Math.floor(Math.random() * partyIds.length)];
+    let pool = (mksByEraParty[eraId]?.[pid] || []).filter((m) => !seenEndlessIds.has(m.id));
+    if (!pool.length) {
+      (mksByEraParty[eraId]?.[pid] || []).forEach((m) => seenEndlessIds.delete(m.id));
+      pool = mksByEraParty[eraId]?.[pid] || [];
+    }
+    if (!pool.length) return null;
+    const pick = pool[Math.floor(Math.random() * pool.length)];
+    seenEndlessIds.add(pick.id);
+    return pick;
   }
 
   function pickNextEndlessMK() {
     if (endlessQueue.length === 0) {
-      const activeEras = state.eraFilter === 'all' ? ERA_ORDER : [state.eraFilter];
-      const batch = [];
-      for (let round = 0; round < 3; round++) {
-        const shuffledEras = activeEras.slice().sort(() => Math.random() - 0.5);
-        for (const eraId of shuffledEras) {
-          const partyIds = ERAS[eraId].parties.map((p) => p.id).sort(() => Math.random() - 0.5);
-          for (const pid of partyIds) {
-            let pool = (mksByEraParty[eraId]?.[pid] || []).filter((m) => !seenEndlessIds.has(m.id));
-            if (!pool.length) {
-              (mksByEraParty[eraId]?.[pid] || []).forEach((m) => seenEndlessIds.delete(m.id));
-              pool = mksByEraParty[eraId]?.[pid] || [];
-            }
-            if (pool.length) {
-              const pick = pool[Math.floor(Math.random() * pool.length)];
-              seenEndlessIds.add(pick.id);
-              batch.push(pick);
-            }
+      // Refill in interleaved triplets across all 3 eras (never 2 of the same era in a row)
+      for (let round = 0; round < 6; round++) {
+        const triplet = ['founding', 'post77', 'modern'].sort(() => Math.random() - 0.5);
+        if (triplet[0] === lastQueuedEra) {
+          [triplet[0], triplet[1]] = [triplet[1], triplet[0]];
+        }
+        for (const eraId of triplet) {
+          const mk = pickMKFromEra(eraId);
+          if (mk) {
+            endlessQueue.push(mk);
+            lastQueuedEra = eraId;
           }
         }
       }
-      // Shuffle batch so eras/parties feel organic rather than cyclic
-      batch.sort(() => Math.random() - 0.5);
-      endlessQueue.push(...batch);
     }
     return endlessQueue.shift();
   }
@@ -368,19 +376,9 @@
     elScore.textContent = `${state.score} / ${state.total}`;
     elStreak.textContent = String(state.streak);
     elBest.textContent = String(state.best);
-    if (elEraSelect.value !== state.eraFilter) {
-      elEraSelect.value = state.eraFilter;
-    }
   }
 
   function renderDailyBar(revealing = false) {
-    // Hide Today's Ten bar only when user explicitly filtered to a single era before finishing daily
-    if (state.eraFilter !== 'all' && state.dailyResults.length < DAILY_COUNT) {
-      elDailyBar.classList.add('hidden');
-      return;
-    }
-    elDailyBar.classList.remove('hidden');
-
     const done = state.dailyResults.length;
     elDailyCells.innerHTML = '';
     for (let i = 0; i < DAILY_COUNT; i++) {
@@ -409,7 +407,7 @@
   }
 
   function renderEndlessBar() {
-    if ((!state.dailyDismissed && state.eraFilter === 'all') || state.endlessRecent.length === 0) {
+    if (!state.dailyDismissed || state.endlessRecent.length === 0) {
       elShareBar.classList.add('hidden');
       return;
     }
@@ -528,7 +526,7 @@
       } else if (hits >= 5) {
         elDrInsight.textContent = 'Solid eye — well above random guessing.';
       } else {
-        elDrInsight.textContent = 'Tricky cross-era batch today — keep playing to sharpen your radar.';
+        elDrInsight.textContent = 'Tricky batch today — keep playing to sharpen your radar.';
       }
     }
 
@@ -548,8 +546,7 @@
     const hits = recent.filter(Boolean).length;
     const grid = recent.map((ok) => (ok ? '🟩' : '🟥')).join('');
     const url = window.location.href.split('#')[0];
-    const eraTag = state.eraFilter === 'all' ? 'All Eras' : ERAS[state.eraFilter].name;
-    return `Guess the Party 🇮🇱 (${eraTag}) — Last ${recent.length}\n${hits}/${recent.length} (Best streak: ${state.best})\n${grid}\n${url}`;
+    return `Guess the Party 🇮🇱 — Last ${recent.length}\n${hits}/${recent.length} (Best streak: ${state.best})\n${grid}\n${url}`;
   }
 
   async function copyShareText(text) {
@@ -624,7 +621,7 @@
     clearTimeout(advanceTimer);
     advanceTimer = null;
 
-    if (state.eraFilter === 'all' && state.dailyResults.length === DAILY_COUNT && !state.dailyDismissed) {
+    if (state.dailyResults.length === DAILY_COUNT && !state.dailyDismissed) {
       showDailyResult();
       return;
     }
@@ -759,14 +756,12 @@
       return { era: ERAS[eraId], right: s.right, total: s.total, pct };
     });
 
-    // Top 6 played party buckets across eras
     const partyRows = Object.entries(state.perEraParty)
       .map(([key, s]) => {
         const [eraId, partyId] = key.split(':');
         const pObj = getPartyObj(eraId, partyId);
         if (!pObj) return null;
         return {
-          label: `${pObj.label} (${ERAS[eraId].years.split('–')[0]}s)`,
           shortLabel: pObj.label,
           eraName: ERAS[eraId].name,
           color: pObj.color,
@@ -863,57 +858,27 @@
     return lines.join('\n');
   }
 
-  function handleEraChange() {
-    clearTimeout(advanceTimer);
-    advanceTimer = null;
-    state.eraFilter = elEraSelect.value;
-    saveState();
-    endlessQueue = [];
-
-    elDailyResult.classList.add('hidden');
-    elGameCard.classList.remove('hidden');
-    renderHeader();
-    renderDailyBar(false);
-    renderEndlessBar();
-
-    if (isDailyActive()) {
-      loadMK(dailyList[state.dailyResults.length]);
-    } else if (state.eraFilter === 'all' && state.dailyResults.length >= DAILY_COUNT && !state.dailyDismissed) {
-      showDailyResult();
-    } else {
-      loadMK(pickNextEndlessMK());
-    }
-
-    const label = state.eraFilter === 'all' ? 'All Eras (1949–2026)' : `${ERAS[state.eraFilter].name} (${ERAS[state.eraFilter].years})`;
-    showToast(`Mode: ${label}`);
-  }
-
   function handleReset() {
     clearTimeout(advanceTimer);
     advanceTimer = null;
-    const prevEra = state.eraFilter;
     state = defaultState();
-    state.eraFilter = prevEra;
     saveState();
     seenEndlessIds.clear();
     endlessQueue = [];
+    lastQueuedEra = null;
     elDailyResult.classList.add('hidden');
     elGameCard.classList.remove('hidden');
+    elDailyBar.classList.remove('hidden');
     renderHeader();
     renderDailyBar(false);
     renderEndlessBar();
     renderWrappedButton();
     renderHistory();
-    if (isDailyActive()) {
-      loadMK(dailyList[0]);
-    } else {
-      loadMK(pickNextEndlessMK());
-    }
+    loadMK(dailyList[0]);
     showToast('Stats reset');
   }
 
   function attachEvents() {
-    elEraSelect.addEventListener('change', handleEraChange);
     elReset.addEventListener('click', handleReset);
 
     elBtnShareTen.addEventListener('click', () => copyShareText(buildDailyShareText()));
@@ -980,7 +945,7 @@
     renderHeader();
 
     try {
-      const resp = await fetch('data/mks.json');
+      const resp = await fetch('data/mks.json?v=3');
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
       allMKs = await resp.json();
     } catch {
@@ -1007,7 +972,7 @@
     renderWrappedButton();
     renderHistory();
 
-    if (state.eraFilter === 'all' && state.dailyResults.length >= DAILY_COUNT && !state.dailyDismissed) {
+    if (state.dailyResults.length >= DAILY_COUNT && !state.dailyDismissed) {
       showDailyResult();
     } else if (isDailyActive()) {
       loadMK(dailyList[state.dailyResults.length]);
